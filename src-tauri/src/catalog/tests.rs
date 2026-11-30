@@ -922,3 +922,41 @@ fn every_pack_declared_reused_notes_that_no_pack_bytes_were_checked() {
     assert_eq!(m.unchecked_packs_note(&[0], &ids[1..]), None);
     assert_eq!(m.unchecked_packs_note(&[], &[]), None, "metadata-only run");
 }
+
+/// #300: ownership is a lookup, not an inventory scan per call, so a plan over a
+/// PD2R-sized release (about 30k files) does not take quadratic time.
+#[test]
+fn ownership_of_a_30k_file_release_is_a_lookup_with_the_same_answers() {
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&fixture("valid/release-manifest.json")).unwrap();
+    let files = doc["files"].as_array_mut().unwrap();
+    let one = files[0].clone();
+    for i in 0..30_000 {
+        let mut f = one.clone();
+        f["path"] = format!("bulk/{i}/Data.bin").into();
+        f["ownership"] = "managed".into();
+        f.as_object_mut().unwrap().remove("previous_default_sha256");
+        files.push(f);
+    }
+    let size = one["size"].as_u64().unwrap();
+    let archive = &mut doc["archive"];
+    archive["file_count"] = (archive["file_count"].as_u64().unwrap() + 30_000).into();
+    archive["total_size"] = (archive["total_size"].as_u64().unwrap() + 30_000 * size).into();
+    let m = ReleaseManifest::parse(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let started = std::time::Instant::now();
+    for f in m.inventory.files() {
+        let lower = path(&f.path.as_str().to_lowercase());
+        assert_ne!(m.ownership_of(&lower), Ownership::Unknown, "{}", f.path);
+    }
+    assert_eq!(m.ownership_of(&path("BULK/7/data.BIN")), Ownership::Managed);
+    assert_eq!(
+        m.ownership_of(&path("LOOTFILTER/Default.Filter")),
+        Ownership::ShippedDefault
+    );
+    assert_eq!(
+        m.ownership_of(&path("bulk/30000/data.bin")),
+        Ownership::Unknown
+    );
+    // A scan per call took minutes here; a lookup takes milliseconds.
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}

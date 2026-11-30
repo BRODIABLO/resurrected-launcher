@@ -5,10 +5,13 @@
 //! An incomplete download restarts from zero; a complete archive found on disk is
 //! reused only after it is re-verified. Resume of partial downloads is deferred.
 
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -90,11 +93,34 @@ fn pump(
     Ok((done, hasher.finalize().into()))
 }
 
+/// A test hook run before each file [`hash_file`] reads.
+pub type HashHook = Arc<dyn Fn(&Path) + Send + Sync>;
+
+thread_local! {
+    static HASH_HOOK: RefCell<Option<HashHook>> = const { RefCell::new(None) };
+}
+
+/// Test hook: `hook` runs before each file [`hash_file`] reads on this thread, and
+/// on the hashing threads it starts ([`hash_hook`]), so tests count file reads and
+/// check what is locked meanwhile. `None` removes it.
+#[doc(hidden)]
+pub fn on_hash_in_this_thread(hook: Option<HashHook>) {
+    HASH_HOOK.with(|h| *h.borrow_mut() = hook);
+}
+
+/// This thread's [`on_hash_in_this_thread`] hook, to install on a helper thread.
+pub(crate) fn hash_hook() -> Option<HashHook> {
+    HASH_HOOK.with(|h| h.borrow().clone())
+}
+
 /// Size and SHA-256 of a file on disk.
 pub(crate) fn hash_file(
     path: &Path,
     cancel: &AtomicBool,
 ) -> Result<(u64, [u8; 32]), LauncherError> {
+    if let Some(hook) = hash_hook() {
+        hook(path)
+    }
     let mut file = File::open(path).map_err(|e| io_error("opening", path, e))?;
     let read_failed = |e| io_error("reading", path, e);
     pump(

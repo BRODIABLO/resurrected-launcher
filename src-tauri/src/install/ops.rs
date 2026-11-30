@@ -18,7 +18,8 @@ use super::lock::OperationLock;
 use super::paths::{pack_cache_exists, sibling_exists, TransactionPaths};
 use super::plan::{self, Conflict, Inspection, Request};
 use super::preflight::Host;
-use super::preserve::walk;
+use super::preserve::{walk, Files};
+use super::record::{self, Stamps};
 use super::transaction::{self, Context, InstalledRecordSink, RecordChange, Recovery, Steps};
 use crate::catalog::ReleaseManifest;
 use crate::contract::{
@@ -87,11 +88,58 @@ impl InstalledRecordSink for Records<'_> {
     }
 }
 
-/// Reads the plan for `req` without changing anything: what would move, what the
-/// player keeps, and any conflict that would pause it.
+/// Reads the plan for `req` without changing any product file: what would move,
+/// what the player keeps, and any conflict that would pause it.
+///
+/// A file the installed-file record (#300) vouches for, by its size and modified
+/// time, is not read. With no such record every file is hashed once and the
+/// record is written, so the next plan only reads file times.
 pub fn inspect(env: &Env, req: &Request) -> Result<Inspection, LauncherError> {
     let root = plan::product_root(req.d2r, req.release);
-    plan::inspect(env.state, req, &root)
+    if let Some(trusted) = plan::trusted_record(env.state, req)? {
+        return plan::inspect(env.state, req, &root, trusted);
+    }
+    // Held while files are read, so no operation moves one before the record is
+    // written. Taken only here: an inspection with a record never blocks an operation.
+    let held = WriteGuard::check(&root)
+        .ok()
+        .and_then(|g| OperationLock::try_existing(&g).map(|l| (g, l)));
+    let insp = plan::inspect(env.state, req, &root, Stamps::new())?;
+    if let Some((guard, _lock)) = held {
+        if refuse_pending_journal(guard.root()).is_ok() {
+            remember(env.state, req, &insp.files);
+        }
+    }
+    Ok(insp)
+}
+
+/// [`inspect`] only from the installed-file record: `None`, having read nothing,
+/// when there is no record to trust (#300). For figures shown before the player
+/// asks for the operation; writes nothing.
+pub fn inspect_from_record(env: &Env, req: &Request) -> Result<Option<Inspection>, LauncherError> {
+    let root = plan::product_root(req.d2r, req.release);
+    match plan::trusted_record(env.state, req)? {
+        Some(trusted) => plan::inspect(env.state, req, &root, trusted).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn record_path(state: &Mutex<StateStore>, req: &Request) -> Result<PathBuf, LauncherError> {
+    Ok(lock(state)?.file_record_path(&plan::product_root(req.d2r, req.release)))
+}
+
+/// Best effort: writes `files` as the installed-file record of the product's
+/// installed release, if it is verified and at `req`'s D2R location. The caller
+/// holds the operation lock; a failed write only means the next plan hashes.
+fn remember(state: &Mutex<StateStore>, req: &Request, files: &Stamps) {
+    let Ok(s) = lock(state) else { return };
+    let root = plan::product_root(req.d2r, req.release);
+    let path = s.file_record_path(&root);
+    let installed = s.installed_release(&req.release.product_id).cloned();
+    drop(s);
+    if let Some(r) = installed.filter(|r| r.verified && r.is_at(req.d2r)) {
+        let _ = record::save(&path, &root, &r, files);
+    }
 }
 
 fn refuse(conflicts: &[Conflict]) -> Result<(), LauncherError> {
@@ -127,6 +175,8 @@ struct OpSteps<'a> {
     req: &'a Request<'a>,
     guard: &'a WriteGuard,
     insp: Inspection,
+    /// What live verification read, for the installed-file record (#300).
+    live: Stamps,
 }
 
 impl Steps for OpSteps<'_> {
@@ -219,8 +269,14 @@ impl Steps for OpSteps<'_> {
             }
             Boundary::StagedInventoryVerified => {
                 verify_staging(&tx, &staged_inventory(self.req, packs)?, cancel)?;
-                // Recheck preservation right before the first live mutation.
-                let fresh = plan::inspect(self.env.state, self.req, &paths.root)?;
+                // Recheck preservation right before the first live mutation; a file
+                // unchanged since the first inspection, by size and time, is not reread.
+                let trusted = if self.req.kind == OperationKind::Repair {
+                    Stamps::new()
+                } else {
+                    self.insp.files.clone()
+                };
+                let fresh = plan::inspect(self.env.state, self.req, &paths.root, trusted)?;
                 refuse(&fresh.conflicts)?;
                 let moves = |i: &Inspection| {
                     let p = &i.plan;
@@ -237,31 +293,48 @@ impl Steps for OpSteps<'_> {
                     ));
                 }
                 self.insp = fresh;
-                Ok(())
+                // Files move next: the record stops vouching until the commit rewrites it.
+                record::drop_record(&record_path(self.env.state, self.req)?)
             }
             Boundary::LiveVerified => {
                 // What moved to `B` is what was inspected; else roll back, putting it back.
                 // A real I/O error surfaces as itself.
-                plan::verify_live(&paths.backup, &self.insp.expect_backup).map_err(|e| {
-                    if e.code != ErrorCode::InventoryMismatch {
-                        return e;
+                let mut backup = Files::default();
+                let expect_backup = &self.insp.expect_backup;
+                plan::verify_live(&paths.backup, expect_backup, &mut backup, &mut |_| {}).map_err(
+                    |e| {
+                        if e.code != ErrorCode::InventoryMismatch {
+                            return e;
+                        }
+                        LauncherError::new(
+                            ErrorCode::InventoryMismatch,
+                            "the product folder changed during the operation",
+                        )
+                    },
+                )?;
+                // A file the plan left in place that kept its size and time is not
+                // reread (#300). Repair rereads all; clean install swapped the root.
+                let kind = self.req.kind;
+                let mut files = Files::default();
+                if !matches!(kind, OperationKind::Repair | OperationKind::CleanInstall) {
+                    files.trusted = self.insp.files.clone();
+                    let p = &self.insp.plan;
+                    for moved in p.to_live.iter().chain(&p.to_backup) {
+                        files.trusted.remove(&moved.as_str().to_uppercase());
                     }
-                    LauncherError::new(
-                        ErrorCode::InventoryMismatch,
-                        "the product folder changed during the operation",
-                    )
-                })?;
-                if self.req.kind != OperationKind::Repair {
-                    return plan::verify_live(&paths.root, &self.insp.expect);
                 }
-                // One file at a time, so Repair can report files checked.
                 let expect = &self.insp.expect;
-                let total = expect.len() as u64;
-                self.env.injector.files(0, total);
-                for (i, entry) in expect.iter().enumerate() {
-                    plan::verify_live(&paths.root, std::slice::from_ref(entry))?;
-                    self.env.injector.files(i as u64 + 1, total);
+                if kind != OperationKind::Repair {
+                    plan::verify_live(&paths.root, expect, &mut files, &mut |_| {})?;
+                } else {
+                    // Repair reports files checked.
+                    let (injector, total) = (self.env.injector, expect.len() as u64);
+                    let mut progress = |done| injector.files(done, total);
+                    plan::verify_live(&paths.root, expect, &mut files, &mut progress)?;
+                    injector.files(total, total);
                 }
+                self.live = files.seen;
+
                 Ok(())
             }
             _ => Err(LauncherError::new(
@@ -346,7 +419,8 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
     let op_lock = OperationLock::acquire(&guard)?;
     refuse_pending_journal(guard.root())?;
     TransactionPaths::of(&guard).refuse_links()?;
-    let insp = plan::inspect(env.state, req, guard.root())?;
+    let trusted = plan::trusted_record(env.state, req)?.unwrap_or_default();
+    let insp = plan::inspect(env.state, req, guard.root(), trusted)?;
     refuse(&insp.conflicts)?;
     let preserved = insp.preserved.clone();
     let kept_files = !insp.plan.to_keep.is_empty();
@@ -365,13 +439,23 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
         // flagged for Repair; the commit's fresh record clears it (#155).
         lock(env.state)?.mark_unverified(&req.release.product_id)?;
     }
+    if matches!(req.kind, Uninstall | Adopt) {
+        // No staging step to drop the record before files move (#300).
+        record::drop_record(&record_path(env.state, req)?)?;
+    }
     let mut steps = OpSteps {
         env,
         req,
         guard: &guard,
         insp,
+        live: Stamps::new(),
     };
     transaction::run(&guard, &op_lock, tx_plan, &mut steps, &ctx)?;
+    if req.kind != Uninstall {
+        // Committed and verified: the next plan reads only file times (#300).
+        remember(env.state, req, &steps.live);
+    }
+
     // Committed: packs kept for a retry are no longer needed. Best effort; a failed
     // or interrupted operation leaves them for the next attempt to reuse.
     let packs = TransactionPaths::of(&guard).packs().to_path_buf();

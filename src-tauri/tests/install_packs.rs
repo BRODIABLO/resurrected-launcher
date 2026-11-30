@@ -9,18 +9,19 @@ mod support;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 
 use resurrected_launcher_lib::catalog::ReleaseManifest;
 use resurrected_launcher_lib::contract::{
     Boundary, ErrorCode, FailAt, FaultInjector, FaultPoint, InjectedFault, LauncherError, NoFaults,
     OperationKind, DISPOSABLE_SENTINEL,
 };
-use resurrected_launcher_lib::install::download::Downloader;
+use resurrected_launcher_lib::install::download::{self, Downloader};
 use resurrected_launcher_lib::install::extract::SevenZip;
 use resurrected_launcher_lib::install::ops::{self, Env, Report};
-use resurrected_launcher_lib::install::plan::Request;
+use resurrected_launcher_lib::install::plan::{Inspection, Request};
+
 use resurrected_launcher_lib::install::preflight::SystemHost;
 use resurrected_launcher_lib::install::transaction::Recovery;
 use resurrected_launcher_lib::state::StateStore;
@@ -269,11 +270,10 @@ fn assert_update(rig: &Rig, from: &ReleaseManifest, to: &str, names: &[&str]) {
     let player = player_files(&root, true);
     let progress = Progress::default();
     let update = rig.request(Update, &r, &m, Some(from));
-    let shown = ops::inspect(&rig.env(&NoFaults), &update)
-        .unwrap()
-        .plan
-        .space
-        .download;
+    let (insp, read) = reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap());
+    // #300: the installed-file record vouches for every file but the edited filter.
+    assert_eq!(read, 1, "{to}: only the edited loot filter is read");
+    let shown = insp.plan.space.download;
 
     let (report, hits) = rig.run_with(&progress, &update);
 
@@ -385,7 +385,13 @@ fn packs_back_to_schema_3_downloads_its_complete_archive() {
     let root = rig.root(&r2);
     let player = player_files(&root, true);
 
-    let (report, hits) = rig.run(&rig.request(Update, &r2, &m2, Some(&m1)));
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    assert_eq!(
+        reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap()).1,
+        1
+    );
+
+    let (report, hits) = rig.run(&update);
 
     report.unwrap();
     assert_eq!(hits, [r2.archive_path()]);
@@ -863,24 +869,263 @@ fn a_junction_or_file_at_staging_backup_or_archive_is_refused_and_never_written_
 }
 
 /// #298: inspection hashes the live root without holding State, so Play and page
-/// reads are not held up by an update inspection that is still running.
+/// reads are not held up by an update inspection that is still running. The first
+/// file read blocks until the test has probed State, so no timing is involved.
 #[test]
 fn an_update_inspection_does_not_hold_state_while_it_hashes_the_product_folder() {
     let rig = Rig::new();
     let (_, m1) = rig.install(PACK_1);
     let (r2, m2) = rig.packs(PACK_2);
-    let root = rig.root(&r2);
-    // One large file at a release path makes hashing take a while.
-    let big = root.join(m1.inventory.files()[0].path.as_str());
-    fs::File::create(&big).unwrap().set_len(64 << 20).unwrap();
     let update = rig.request(Update, &r2, &m2, Some(&m1));
+    forget_record(&rig, &rig.root(&r2));
+    let (reading, read) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let (reading, wait) = (Mutex::new(reading), Mutex::new(wait));
+    let first = AtomicBool::new(true);
+    let hook: Arc<dyn Fn(&Path) + Send + Sync> = Arc::new(move |_: &Path| {
+        if first.swap(false, Ordering::SeqCst) {
+            reading.lock().unwrap().send(()).unwrap();
+            wait.lock().unwrap().recv().unwrap();
+        }
+    });
 
     std::thread::scope(|s| {
-        let inspecting = s.spawn(|| ops::inspect(&rig.env(&NoFaults), &update));
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        let inspecting = s.spawn(|| {
+            download::on_hash_in_this_thread(Some(hook));
+            let result = ops::inspect(&rig.env(&NoFaults), &update);
+            download::on_hash_in_this_thread(None);
+            result
+        });
+        read.recv().unwrap();
         let free = rig.state.try_lock().is_ok();
-        assert!(!inspecting.is_finished(), "the hash outlasts the probe");
+        go.send(()).unwrap();
         assert!(free, "State is free while the folder is hashed");
         inspecting.join().unwrap().unwrap();
     });
+}
+
+/// Runs `f` and counts the files it reads, on this thread and the hashing
+/// threads it starts.
+fn reads<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    let n = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&n);
+    download::on_hash_in_this_thread(Some(Arc::new(move |_: &Path| {
+        counter.fetch_add(1, Ordering::SeqCst);
+    })));
+    let out = f();
+    download::on_hash_in_this_thread(None);
+    (out, n.load(Ordering::SeqCst))
+}
+
+fn record_path(rig: &Rig, root: &Path) -> PathBuf {
+    rig.state.lock().unwrap().file_record_path(root)
+}
+
+/// As an install by an older launcher, or by hand: no installed-file record.
+fn forget_record(rig: &Rig, root: &Path) {
+    fs::remove_file(record_path(rig, root)).unwrap();
+}
+
+/// The plan as the player confirms it: everything but the record's install time.
+fn plan_of(i: &Inspection) -> String {
+    let p = &i.plan;
+    let moves = (&p.to_backup, &p.to_live, &p.to_keep, &p.carry_forward);
+    let rest = (&p.prune_if_empty, p.space, &i.preserved, i.kept, &i.packs);
+    format!("{moves:?} {rest:?} {:?}", i.conflicts)
+}
+
+/// #300: an untouched install plans an update from the record, reading no file,
+/// and the plan is the one a full hash makes.
+#[test]
+fn an_unchanged_install_plans_an_update_without_reading_a_file() {
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    let root = rig.root(&r2);
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    let inspect = || ops::inspect(&rig.env(&NoFaults), &update).unwrap();
+
+    let (fast, read) = reads(inspect);
+    assert_eq!(read, 0, "the install's record vouches for every file");
+    forget_record(&rig, &root);
+    let (full, read) = reads(inspect);
+    assert_eq!(
+        read,
+        m1.inventory.files().len(),
+        "no record: every file once"
+    );
+    assert_eq!(plan_of(&fast), plan_of(&full));
+    assert_eq!(fast.plan.to_live.len(), 1, "only the edited layout");
+    assert_eq!(reads(inspect).1, 0, "the full hash wrote the record");
+    let preview = ops::inspect_from_record(&rig.env(&NoFaults), &update);
+    assert_eq!(plan_of(&preview.unwrap().unwrap()), plan_of(&full));
+
+    let (report, _) = rig.run(&update);
+    report.unwrap();
+    let (r3, m3) = rig.packs(PACK_3);
+    let next = rig.request(Update, &r3, &m3, Some(&m2));
+    let (_, read) = reads(|| ops::inspect(&rig.env(&NoFaults), &next).unwrap());
+    assert_eq!(read, 0, "the update's commit wrote a fresh record");
+}
+
+/// #300: a pre-click figure never starts a hash: with no record it is `None`.
+#[test]
+fn the_update_figure_without_a_record_reads_nothing_and_has_no_figure() {
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    let root = rig.root(&r2);
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    forget_record(&rig, &root);
+    let (preview, read) = reads(|| ops::inspect_from_record(&rig.env(&NoFaults), &update));
+    assert!(preview.unwrap().is_none());
+    assert_eq!(read, 0);
+    assert!(!record_path(&rig, &root).exists(), "and writes nothing");
+    fs::write(record_path(&rig, &root), b"\x00corrupt").unwrap();
+    let preview = ops::inspect_from_record(&rig.env(&NoFaults), &update);
+    assert!(preview.unwrap().is_none());
+    let (_, read) = reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap());
+    assert_eq!(
+        read,
+        m1.inventory.files().len(),
+        "a corrupt record is no record"
+    );
+    let (preview, read) = reads(|| ops::inspect_from_record(&rig.env(&NoFaults), &update));
+    assert!(preview.unwrap().is_some());
+    assert_eq!(read, 0);
+}
+
+/// #300: changes the record cannot vouch for (size or time differ) are read and
+/// handled by the ownership rules as before.
+#[test]
+fn files_changed_in_size_or_time_are_reread_and_handled_as_before() {
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    let root = rig.root(&r2);
+    let player = player_files(&root, true);
+    fs::write(root.join(ART_ACT1), b"damaged managed file").unwrap();
+    fs::remove_file(root.join(ART_ACT2)).unwrap();
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+
+    let (insp, read) = reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap());
+    assert_eq!(read, 2, "the damaged file and the edited filter");
+    let live: Vec<_> = insp.plan.to_live.iter().map(|p| p.as_str()).collect();
+    for p in [ART_ACT1, ART_ACT2, LAYOUT_ACT1] {
+        assert!(live.contains(&p), "{p} is restored or updated: {live:?}");
+    }
+    assert_eq!(insp.preserved.len(), 1, "the edited loot filter stays");
+    rig.run(&update).0.unwrap();
+    assert_eq!(tree(&root), overlay(release_tree(&r2), &player));
+}
+
+/// #300, as Steam: a change that keeps a file's size and modified time is not
+/// noticed by an update plan; Repair, which reads everything, finds and fixes it.
+#[test]
+fn a_same_size_same_time_edit_is_missed_by_update_and_fixed_by_repair() {
+    let rig = Rig::new();
+    let (r1, m1) = rig.install(PACK_1);
+    let root = rig.root(&r1);
+    let path = root.join(ART_ACT1);
+    let time = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[0] ^= 0xff;
+    fs::write(&path, &bytes).unwrap();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(time).unwrap();
+    drop(file);
+    let (r2, m2) = rig.packs(PACK_2);
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    let insp = ops::inspect(&rig.env(&NoFaults), &update).unwrap();
+    assert!(!insp.plan.to_live.iter().any(|p| p.as_str() == ART_ACT1));
+
+    let repair = rig.request(Repair, &r1, &m1, Some(&m1));
+    let (insp, read) = reads(|| ops::inspect(&rig.env(&NoFaults), &repair).unwrap());
+    assert_eq!(read, m1.inventory.files().len(), "Repair reads every file");
+    assert!(insp.plan.to_live.iter().any(|p| p.as_str() == ART_ACT1));
+    rig.run(&repair).0.unwrap();
+    assert_eq!(tree(&root), release_tree(&r1));
+    let (insp, read) = reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap());
+    assert_eq!(read, 0, "Repair refreshed the record");
+    assert!(!insp.plan.to_live.iter().any(|p| p.as_str() == ART_ACT1));
+}
+
+/// Edits a kept file just before live verification, so the operation fails there
+/// and rolls back in process (not a crash).
+struct EditBeforeLiveVerified(PathBuf);
+
+impl FaultInjector for EditBeforeLiveVerified {
+    fn check(&self, b: Boundary, p: FaultPoint) -> Result<(), InjectedFault> {
+        if (b, p) == (Boundary::LiveVerified, FaultPoint::BeforeStep) {
+            fs::write(&self.0, b"edited while the update ran").unwrap();
+        }
+        Ok(())
+    }
+}
+
+/// #300: a failed activation, rolled back in process or by crash recovery, leaves
+/// no record to trust; the next plan reads every file and is right.
+#[test]
+fn rollback_and_crash_recovery_leave_no_stale_record() {
+    for crash in [true, false] {
+        let rig = Rig::new();
+        let (_, m1) = rig.install(PACK_1);
+        let (r2, m2) = rig.packs(PACK_2);
+        let root = rig.root(&r2);
+        let update = rig.request(Update, &r2, &m2, Some(&m1));
+        let mut before = tree(&root);
+        if crash {
+            let fault = FailAt {
+                boundary: Boundary::StagedMovedToLive,
+                point: FaultPoint::AfterEntry(0),
+            };
+            assert!(rig.run_with(&fault, &update).0.is_err());
+            let recovered = ops::recover(&rig.env(&NoFaults), rig.game.d2r(), &m2).unwrap();
+            assert_eq!(recovered, Recovery::RolledBack);
+        } else {
+            let edit = EditBeforeLiveVerified(root.join(LAYOUT_ACT2));
+            let e = rig.run_with(&edit, &update).0.unwrap_err();
+            assert_eq!(e.code, ErrorCode::InventoryMismatch);
+            before = with_file(before, LAYOUT_ACT2, b"edited while the update ran");
+        }
+        assert_eq!(tree(&root), before, "crash {crash}");
+        assert!(!record_path(&rig, &root).exists(), "crash {crash}");
+        let (insp, read) = reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap());
+        assert_eq!(read, m1.inventory.files().len(), "crash {crash}");
+        let live = if crash { 1 } else { 2 };
+        assert_eq!(insp.plan.to_live.len(), live, "crash {crash}");
+        rig.run(&update).0.unwrap();
+        assert_eq!(tree(&root), release_tree(&r2), "crash {crash}");
+    }
+}
+
+/// #300: a cancelled download changes no file, so the record still vouches.
+#[test]
+fn a_cancelled_download_keeps_the_record() {
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    let fault = FailAt {
+        boundary: Boundary::DownloadComplete,
+        point: FaultPoint::BeforeStep,
+    };
+    assert!(rig.run_with(&fault, &update).0.is_err());
+    assert_eq!(
+        reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap()).1,
+        0
+    );
+}
+
+/// #300: uninstall drops the record, so a later install there starts afresh.
+#[test]
+fn uninstall_drops_the_record() {
+    let rig = Rig::new();
+    let (r1, m1) = rig.install(PACK_1);
+    let root = rig.root(&r1);
+    assert!(record_path(&rig, &root).exists());
+    rig.run(&rig.request(Uninstall, &r1, &m1, Some(&m1)))
+        .0
+        .unwrap();
+    assert!(!record_path(&rig, &root).exists());
 }

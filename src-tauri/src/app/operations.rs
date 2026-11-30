@@ -495,10 +495,23 @@ impl Launcher {
         })
     }
 
-    fn inspect(&self, resolved: &Resolved) -> Result<(Inspection, String), LauncherError> {
+    /// `record_only`: plan only from the installed-file record, refused when there
+    /// is none, so nothing is hashed (#300).
+    fn inspect(
+        &self,
+        resolved: &Resolved,
+        record_only: bool,
+    ) -> Result<(Inspection, String), LauncherError> {
         let req = resolved.request();
         let cancel = AtomicBool::new(false);
-        let insp = ops::inspect(&self.env(&*self.host, &NoFaults, &cancel), &req)?;
+        let env = self.env(&*self.host, &NoFaults, &cancel);
+        let insp = if record_only {
+            ops::inspect_from_record(&env, &req)?.ok_or_else(|| {
+                invalid("no record of the installed files to plan from; the operation checks them")
+            })?
+        } else {
+            ops::inspect(&env, &req)?
+        };
         let root = plan::product_root(req.d2r, req.release);
         // Everything the plan decides, but not `plan.record`: its `installed_at` is
         // the inspection's wall-clock time. Debug of these Vec-only types is
@@ -751,7 +764,7 @@ pub async fn inspect_operation(
 ) -> Result<Versioned<InspectionView>, LauncherError> {
     let req = request.into_current()?;
     let resolved = launcher.resolve(&req)?;
-    let (insp, token) = launcher.inspect(&resolved)?;
+    let (insp, token) = launcher.inspect(&resolved, req.record_only)?;
     Ok(Versioned::new(InspectionView::of(
         &req,
         &resolved.release,
@@ -791,7 +804,7 @@ pub async fn start_operation<R: Runtime>(
     // resolved and checked here is the one the operation runs on.
     let resolved = launcher.resolve(&req)?;
     launcher.refuse_if_game_running(&resolved.d2r)?;
-    match launcher.inspect(&resolved) {
+    match launcher.inspect(&resolved, false) {
         Ok((_, token)) if token == inspection_token => {}
         Ok(_) => {
             return Err(LauncherError::new(

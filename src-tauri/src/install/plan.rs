@@ -5,13 +5,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::journal::io_error;
 use super::paths::{cached_pack, pack_cache, pack_cache_exists, under};
 use super::preflight::SpaceNeeds;
-use super::preserve::{self, at, fate, is, mandatory_settings, on_disk, Digest, Fate, OnDisk};
+use super::preserve::{self, at, fate, is, mandatory_settings, Digest, Fate, Files, OnDisk};
+use super::record::{self, Stamps};
 use super::transaction::{Plan, RecordChange};
 use crate::catalog::{Ownership, ReleaseManifest};
 use crate::contract::{
@@ -114,6 +117,8 @@ pub struct Inspection {
     /// `to_backup` path -> the bytes inspection found; `LiveVerified` requires them
     /// in backup `B`, so a player edit made after the recheck rolls back, not lost.
     pub(crate) expect_backup: Vec<(String, Want)>,
+    /// Every release file read, with the size and modified time it had (#300).
+    pub(crate) files: Stamps,
 }
 
 fn invalid(why: impl Into<String>) -> LauncherError {
@@ -185,23 +190,61 @@ fn check_request(state: &StateStore, req: &Request) -> Result<(), LauncherError>
     }
 }
 
+fn lock(state: &Mutex<StateStore>) -> Result<std::sync::MutexGuard<'_, StateStore>, LauncherError> {
+    state
+        .lock()
+        .map_err(|_| LauncherError::new(ErrorCode::Internal, "state lock poisoned"))
+}
+
+/// The installed-file record that may stand in for reading `req`'s files (#300):
+/// only the verified installed release's, at the selected D2R location, and never
+/// for Repair, which hashes everything.
+pub(crate) fn trusted_record(
+    state: &Mutex<StateStore>,
+    req: &Request,
+) -> Result<Option<Stamps>, LauncherError> {
+    if req.kind == OperationKind::Repair {
+        return Ok(None);
+    }
+    let root = product_root(req.d2r, req.release);
+    let (path, installed) = {
+        let s = lock(state)?;
+        let installed = s.installed_release(&req.release.product_id).cloned();
+        (s.file_record_path(&root), installed)
+    };
+    let matches = |r: &InstalledRelease| {
+        r.verified
+            && r.is_at(req.d2r)
+            && req.installed.is_some_and(|m| m.release_id == r.release_id)
+    };
+    Ok(installed
+        .filter(matches)
+        .and_then(|r| record::load(&path, &root, &r)))
+}
+
 /// Decides the plan for `req` against the live root `root` (the guarded product
-/// root). Refusals of the request itself are errors; conflicts are data.
+/// root). Refusals of the request itself are errors; conflicts are data. A file
+/// whose size and modified time match `trusted` is not read (#300).
 ///
 /// State is locked only to check the request, never while the disk is read and
 /// hashed, so Play and page reads don't wait on an inspection (#298).
-pub fn inspect(
+pub(crate) fn inspect(
     state: &Mutex<StateStore>,
     req: &Request,
     root: &Path,
+    trusted: Stamps,
 ) -> Result<Inspection, LauncherError> {
     use OperationKind::*;
-    check_request(
-        &*state
-            .lock()
-            .map_err(|_| LauncherError::new(ErrorCode::Internal, "state lock poisoned"))?,
-        req,
-    )?;
+    check_request(&*lock(state)?, req)?;
+    let mut files = Files::trusting(trusted);
+    // Files the record does not vouch for are hashed in parallel up front (#300).
+    let mut listed = BTreeSet::new();
+    let paths: Vec<_> = (req.release.inventory.files().iter())
+        .chain(req.installed.into_iter().flat_map(|m| m.inventory.files()))
+        .filter(|f| listed.insert(fold(f.path.as_str())))
+        .map(|f| (under(root, &f.path), f.path.to_string()))
+        .collect();
+    files.prefetch(&paths, &AtomicBool::new(false), &mut |_| {});
     let (kind, new) = (req.kind, req.release);
     // Repair restores the installed release, so it is its own baseline.
     let baseline = if kind == Repair {
@@ -230,6 +273,7 @@ pub fn inspect(
         packs: Vec::new(),
         expect: Vec::new(),
         expect_backup: Vec::new(),
+        files: Stamps::new(),
     };
     let (plan, expect) = (&mut insp.plan, &mut insp.expect);
     let mut known: BTreeSet<String> = new
@@ -243,7 +287,7 @@ pub fn inspect(
         // Byte-identical release files are removed; other managed files (changed,
         // damaged) go to the labelled backup; edited shipped defaults stay (#266).
         for f in new.inventory.files() {
-            match on_disk(&under(root, &f.path))? {
+            match files.on_disk(&under(root, &f.path), f.path.as_str())? {
                 OnDisk::File(d) if is(&d, f) => {
                     plan.to_backup.push(f.path.clone());
                     insp.expect_backup.push((f.path.to_string(), Want::File(d)));
@@ -271,7 +315,7 @@ pub fn inspect(
         // can copy instead of downloading their pack.
         let mut local = BTreeSet::new();
         for f in new.inventory.files() {
-            let disk = on_disk(&under(root, &f.path))?;
+            let disk = files.on_disk(&under(root, &f.path), f.path.as_str())?;
             let base = old.get(&fold(f.path.as_str())).map(|o| {
                 (
                     *o,
@@ -371,7 +415,9 @@ pub fn inspect(
                     }
                     known.insert(key);
                     // Removed by the new release: only the old release's exact bytes go.
-                    if let OnDisk::File(d) = on_disk(&under(root, &f.path))? {
+                    if let OnDisk::File(d) =
+                        files.on_disk(&under(root, &f.path), f.path.as_str())?
+                    {
                         if is(&d, f) {
                             plan.to_backup.push(f.path.clone());
                             insp.expect_backup.push((f.path.to_string(), Want::File(d)));
@@ -427,7 +473,7 @@ pub fn inspect(
                     .collect();
                 let chosen = insp.packs.iter().map(|&i| &new.packs[i]);
                 // Packs a failed attempt left in the cache are reused, not fetched.
-                // Size only: inspection runs up to three times per operation, and
+                // Size only: inspection runs several times per operation, and
                 // the download step hashes each cached pack once before it is used.
                 let cache = pack_cache(root);
                 let cached = pack_cache_exists(&cache).unwrap_or(false);
@@ -470,7 +516,7 @@ pub fn inspect(
                 let p =
                     RelativePath::new(rel).map_err(|e| invalid(format!("unknown file: {e}")))?;
                 // An old-release file with its published bytes is not the player's.
-                if let OnDisk::File(d) = on_disk(&under(root, &p))? {
+                if let OnDisk::File(d) = files.on_disk(&under(root, &p), p.as_str())? {
                     if published_before(req, &p, &d) {
                         continue;
                     }
@@ -479,6 +525,7 @@ pub fn inspect(
             }
         }
     }
+    insp.files = files.seen;
     Ok(insp)
 }
 
@@ -540,15 +587,27 @@ fn setting_conflicts(
 }
 
 /// Checks `root` against `expect` (the `LiveVerified` boundary).
-pub(crate) fn verify_live(root: &Path, expect: &[(String, Want)]) -> Result<(), LauncherError> {
+/// A file whose stamp matches `files.trusted` is not read; the others are hashed
+/// in parallel first, with `progress` told how many are done (#300).
+pub(crate) fn verify_live(
+    root: &Path,
+    expect: &[(String, Want)],
+    files: &mut Files,
+    progress: &mut dyn FnMut(u64),
+) -> Result<(), LauncherError> {
+    let paths: Vec<_> = (expect.iter())
+        .filter(|(_, w)| matches!(w, Want::File(_)))
+        .map(|(rel, _)| (at(root, rel), rel.clone()))
+        .collect();
+    files.prefetch(&paths, &AtomicBool::new(false), progress);
     for (rel, want) in expect {
         let p = at(root, rel);
-        let meta = std::fs::symlink_metadata(&p);
+        let meta = || std::fs::symlink_metadata(&p);
         let ok = match want {
-            Want::File(d) => on_disk(&p)? == OnDisk::File(*d),
-            Want::Size(n) => meta.is_ok_and(|m| m.is_file() && m.len() == *n),
-            Want::Absent => meta.is_err(),
-            Want::Dir => meta.is_ok_and(|m| super::journal::real_dir(&m)),
+            Want::File(d) => files.on_disk(&p, rel)? == OnDisk::File(*d),
+            Want::Size(n) => meta().is_ok_and(|m| m.is_file() && m.len() == *n),
+            Want::Absent => meta().is_err(),
+            Want::Dir => meta().is_ok_and(|m| super::journal::real_dir(&m)),
         };
         if !ok {
             return Err(LauncherError::new(

@@ -68,6 +68,11 @@ pub struct OperationRequest {
     /// Explicit consent for [`OperationKind::CleanInstall`]; refused without it.
     #[serde(default)]
     pub consent_clean_install: bool,
+    /// Inspection only: plan from the installed-file record alone, reading no file
+    /// contents, and refuse when there is no record (#300). For the update size
+    /// shown before the player clicks Update.
+    #[serde(default)]
+    pub record_only: bool,
 }
 
 /// A user intent to cancel the running operation on one product. During final
@@ -186,6 +191,7 @@ mod tests {
         assert_eq!(req.kind, OperationKind::CleanInstall);
         assert!(!req.acknowledge_save_breaking);
         assert!(!req.consent_clean_install);
+        assert!(!req.record_only);
     }
 
     #[test]

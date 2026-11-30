@@ -495,6 +495,7 @@ impl Model {
             kind,
             acknowledge_save_breaking: false,
             consent_clean_install: false,
+            record_only: false,
         };
         let started = block_on(async {
             let plan = app::inspect_operation(app.state(), Versioned::new(req.clone())).await?;

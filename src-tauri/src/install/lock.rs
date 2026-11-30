@@ -40,6 +40,18 @@ impl OperationLock {
         }
     }
 
+    /// Takes the lock of `guard`'s root only if no other writer holds it and its
+    /// lock file already exists, so a read-only caller never creates a file (#300).
+    pub(crate) fn try_existing(guard: &WriteGuard) -> Option<Self> {
+        let path = sibling(guard.root(), ".resurrected-lock");
+        let file = OpenOptions::new().write(true).open(path).ok()?;
+        file.try_lock().ok()?;
+        Some(Self {
+            root: guard.root().to_path_buf(),
+            _file: file,
+        })
+    }
+
     /// The product root this lock serializes.
     pub fn root(&self) -> &Path {
         &self.root

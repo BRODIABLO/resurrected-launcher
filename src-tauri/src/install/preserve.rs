@@ -10,13 +10,17 @@
 //! * Everything no manifest lists (saves, optional plugins, other additions) is
 //!   never touched; plans only ever name release paths.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
 
-use super::download::hash_file;
+use super::download::{hash_file, hash_hook, on_hash_in_this_thread};
 use super::journal::{io_error, real_dir};
+use super::record::{stamp, Stamp, Stamps};
+
 use crate::catalog::{Ownership, ReleaseManifest, Setting};
 use crate::contract::{ExpectedFile, LauncherError};
 
@@ -32,12 +36,118 @@ pub(crate) enum OnDisk {
     Other,
 }
 
-pub(crate) fn on_disk(path: &Path) -> Result<OnDisk, LauncherError> {
-    match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(OnDisk::Absent),
-        Err(e) => Err(io_error("reading", path, e)),
-        Ok(m) if m.is_file() => Ok(OnDisk::File(hash_file(path, &AtomicBool::new(false))?)),
-        Ok(_) => Ok(OnDisk::Other),
+/// Reads what is at release paths for a plan or a live verification (#300).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Files {
+    /// A file whose size and modified time match its entry here is taken at the
+    /// entry's hash without being read. Empty: every file is hashed.
+    pub(crate) trusted: Stamps,
+    /// Every file seen, with the stamp it had while it hashed (or matched).
+    pub(crate) seen: Stamps,
+    /// Stamps [`Self::prefetch`] just read, taken once by [`Self::on_disk`] so a
+    /// file is not stat'ed twice in a row.
+    stat: BTreeMap<String, Stamp>,
+}
+
+impl Files {
+    pub(crate) fn trusting(trusted: Stamps) -> Self {
+        Self {
+            trusted,
+            ..Self::default()
+        }
+    }
+
+    /// Hashes, on up to 8 threads, each regular file of `paths` (path, release
+    /// path) that `trusted` does not vouch for, and trusts the result while the
+    /// file keeps its size and modified time (#300). A file that cannot be read is
+    /// left for [`Self::on_disk`] or the caller, which report it as before.
+    /// `progress` gets the number of `paths` done so far.
+    pub(crate) fn prefetch(
+        &mut self,
+        paths: &[(PathBuf, String)],
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(u64),
+    ) {
+        let todo: Vec<(&Path, String, Stamp)> = paths
+            .iter()
+            .filter_map(|(p, rel)| {
+                let meta = fs::symlink_metadata(p).ok().filter(|m| m.is_file())?;
+                let s = stamp(&meta)?;
+                let key = rel.to_uppercase();
+                self.stat.insert(key.clone(), s);
+                let known = self.trusted.get(&key).map(|e| e.0);
+                (known != Some(s)).then_some((p.as_path(), key, s))
+            })
+            .collect();
+        let mut done = (paths.len() - todo.len()) as u64;
+        progress(done);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let workers = cores.min(8).min(todo.len());
+        if workers < 2 {
+            return;
+        }
+        let next = AtomicUsize::new(0);
+        let hook = hash_hook();
+        let (tx, rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let (tx, next, todo, hook) = (tx.clone(), &next, &todo, hook.clone());
+                scope.spawn(move || {
+                    on_hash_in_this_thread(hook);
+                    while let Some((p, key, s)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let d = hash_file(p, cancel).ok();
+                        let after = fs::symlink_metadata(p).ok().and_then(|m| stamp(&m));
+                        let d = d.filter(|d| after == Some(*s) && d.0 == s.0);
+                        if tx.send((key.clone(), *s, d)).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(tx);
+            for (key, s, d) in rx {
+                done += 1;
+                progress(done);
+                if let Some(d) = d {
+                    self.trusted.insert(key, (s, d.1));
+                }
+            }
+        });
+    }
+
+    /// The trusted digest of `path` (release path `rel`), if its stamp matches.
+    pub(crate) fn cached(&self, path: &Path, rel: &str) -> Option<Digest> {
+        let s = fs::symlink_metadata(path).ok().and_then(|m| stamp(&m))?;
+        let (known, h) = self.trusted.get(&rel.to_uppercase())?;
+        (*known == s).then_some((s.0, *h))
+    }
+
+    /// What is at `path`, the release path `rel` of a root.
+    pub(crate) fn on_disk(&mut self, path: &Path, rel: &str) -> Result<OnDisk, LauncherError> {
+        let key = rel.to_uppercase();
+        let before = match self.stat.remove(&key) {
+            Some(s) => Some(s),
+            None => match fs::symlink_metadata(path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(OnDisk::Absent),
+                Err(e) => return Err(io_error("reading", path, e)),
+                Ok(m) if m.is_file() => stamp(&m),
+                Ok(_) => return Ok(OnDisk::Other),
+            },
+        };
+        if let (Some(s), Some((known, h))) = (before, self.trusted.get(&key)) {
+            if s == *known {
+                let h = *h;
+                self.seen.insert(key, (s, h));
+                return Ok(OnDisk::File((s.0, h)));
+            }
+        }
+        let d = hash_file(path, &AtomicBool::new(false))?;
+        // Remembered only if the file did not change while it was read.
+        let after = fs::symlink_metadata(path).ok().and_then(|m| stamp(&m));
+        if let Some(s) = before.filter(|s| after == Some(*s) && s.0 == d.0) {
+            self.seen.insert(key, (s, d.1));
+        }
+        Ok(OnDisk::File(d))
     }
 }
 
@@ -154,7 +264,11 @@ pub(crate) fn walk(dir: &Path) -> Result<Vec<(String, u64)>, LauncherError> {
                 format!("{prefix}/{name}")
             };
             let path = entry.path();
-            let meta = fs::symlink_metadata(&path).map_err(|e| io_error("reading", &path, e))?;
+            // Does not follow links, like `symlink_metadata`; free on Windows (#300).
+            let meta = entry
+                .metadata()
+                .map_err(|e| io_error("reading", &path, e))?;
+
             if real_dir(&meta) {
                 go(&path, &rel, out)?;
             } else if meta.is_file() {
