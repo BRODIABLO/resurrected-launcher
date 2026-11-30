@@ -59,6 +59,16 @@ The launcher's default feed URL is `https://github.com/synpoox/resurrected-launc
 
 If publication stops at any point before step 3, the old feed still points at the old, complete release, so players keep a usable recommended track. The launcher rejects a known `release_id` whose pointer or manifest changed (`release_changed`), so republishing in place breaks updates rather than silently changing installed releases.
 
+## Pack mode (schema 4)
+
+For [synpoox/d2rAI-toolkit#352](https://github.com/synpoox/d2rAI-toolkit/issues/352). The wire contract is [release-packs.md](../specs/release-packs.md); the shared fixtures, identity vectors and reference `content_id` implementation are [`fixtures/catalog/packs/`](../../fixtures/catalog/packs/README.md) (copy rules in its README). In short:
+
+1. Legacy mode stays exactly as above (schema 3, required `archive`). Pack mode writes `schema_version: 4` for the manifest only; the feed stays `schema_version: 3`. `CATALOG_SCHEMA` currently covers both documents and must split.
+2. Every file gets `pack`: the index of its pack in `packs`. Each pack is `{name, content_id, archive: {url, format: "7z", size, sha256, file_count, total_size}}`; `content_id` per the spec's byte-exact canonicalization; the asset is named `pack-<content_id>.7z`. The complete `archive` is optional.
+3. Archive size: a configurable limit, 1 GiB by default, always below 2 GiB; split oversized groups deterministically. The manifest stays at most 8 MiB, so prefer compact JSON for large products.
+4. Reuse an earlier pack (same `content_id` and `install_root`) by copying its `archive` object verbatim after verifying the asset's size and SHA-256; never re-upload, overwrite or delete a referenced asset; rebuild under the current tag only from verified inputs.
+5. Do not publish a schema-4 manifest until a launcher that reads it has shipped and the owner approves. Publication order and old-launcher behavior: the spec's "Versioning and old launchers".
+
 ## Not established
 
 No packager change has been made or run. The 0.1.0-alpha manifest and feed in `fixtures/catalog/real/` were generated launcher-side from the published archive, with D2R.exe 3.3.93847 fingerprinted from the owner's copy (#62). 7z reproducibility with the bundled 7-Zip is still to be proven before promotion.
