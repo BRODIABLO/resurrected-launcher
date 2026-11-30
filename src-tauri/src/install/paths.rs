@@ -113,16 +113,40 @@ fn is_link(meta: &std::fs::Metadata) -> bool {
 /// Whether the pack cache `cache` exists as a real folder. A link, junction or
 /// file there is refused: the launcher never writes through it.
 pub fn pack_cache_exists(cache: &Path) -> Result<bool, LauncherError> {
-    match std::fs::symlink_metadata(cache) {
+    sibling_exists(cache, true)
+}
+
+/// Whether `path` (a sibling, or a pack in the cache) exists as a real folder
+/// (`dir`) or a regular file.
+/// A link, junction or the other kind there is refused, as for the pack cache.
+pub(crate) fn sibling_exists(path: &Path, dir: bool) -> Result<bool, LauncherError> {
+    match std::fs::symlink_metadata(path) {
         Err(_) => Ok(false),
-        Ok(meta) if meta.is_dir() && !is_link(&meta) => Ok(true),
+        Ok(meta) if !is_link(&meta) && (if dir { meta.is_dir() } else { meta.is_file() }) => {
+            Ok(true)
+        }
         Ok(_) => Err(LauncherError::new(
             ErrorCode::ProductRootNotDisposable,
             format!(
-                "{} is a link or not a folder; remove it and try again",
-                cache.display()
+                "{} is a link or not a {}; remove it and try again",
+                path.display(),
+                if dir { "folder" } else { "file" }
             ),
         )),
+    }
+}
+
+impl TransactionPaths {
+    /// Refuses a link, junction or wrong kind of entry at staging, backup, archive
+    /// or partial download (#298). A real leftover is the transaction's to refuse.
+    pub fn refuse_links(&self) -> Result<(), LauncherError> {
+        for dir in [&self.staging, &self.backup, &self.clean_install_backup] {
+            sibling_exists(dir, true)?;
+        }
+        for file in [&self.archive, &self.download_partial] {
+            sibling_exists(file, false)?;
+        }
+        Ok(())
     }
 }
 

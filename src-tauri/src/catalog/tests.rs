@@ -909,3 +909,16 @@ fn pack_coverage_needs_each_pack_given_or_declared_reused() {
     assert_eq!(both.len(), 1, "{both:?}");
     assert!(both[0].contains("both given and declared --reused"));
 }
+
+/// #298: every pack declared reused is still valid, but says no pack bytes were checked.
+#[test]
+fn every_pack_declared_reused_notes_that_no_pack_bytes_were_checked() {
+    let m = ReleaseManifest::parse(&fixture("packs/valid/sequence-r3.json")).unwrap();
+    let ids: Vec<&str> = m.packs.iter().map(|p| p.content_id.as_str()).collect();
+
+    assert_eq!(m.pack_coverage(&[], &ids), Vec::<String>::new());
+    let note = m.unchecked_packs_note(&[], &ids).unwrap();
+    assert!(note.contains("no pack bytes were checked"), "{note}");
+    assert_eq!(m.unchecked_packs_note(&[0], &ids[1..]), None);
+    assert_eq!(m.unchecked_packs_note(&[], &[]), None, "metadata-only run");
+}

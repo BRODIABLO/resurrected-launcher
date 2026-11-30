@@ -328,6 +328,14 @@ impl ReleaseManifest {
         )
     }
 
+    /// `validate-release`'s note when every pack is declared reused and none given:
+    /// valid for an unchanged release, but no pack bytes were checked (#298).
+    pub fn unchecked_packs_note(&self, given: &[usize], reused: &[&str]) -> Option<String> {
+        (given.is_empty() && !reused.is_empty() && !self.packs.is_empty()).then(|| {
+            "note: no pack bytes were checked; every pack was declared --reused, so confirm none is newly built".to_owned()
+        })
+    }
+
     /// `validate-release`: each pack is checked from its file (`given`, pack indices)
     /// or declared reused (`reused`, content IDs already verified on the host),
     /// never both. One problem per pack that is neither, per reused ID that is not

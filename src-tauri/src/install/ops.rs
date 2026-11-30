@@ -15,7 +15,7 @@ use super::download::Downloader;
 use super::extract::{extract, extract_packs, verify_staging, SevenZip};
 use super::journal::{refuse_pending_journal, Paths};
 use super::lock::OperationLock;
-use super::paths::{pack_cache_exists, TransactionPaths};
+use super::paths::{pack_cache_exists, sibling_exists, TransactionPaths};
 use super::plan::{self, Conflict, Inspection, Request};
 use super::preflight::Host;
 use super::preserve::walk;
@@ -91,7 +91,7 @@ impl InstalledRecordSink for Records<'_> {
 /// player keeps, and any conflict that would pause it.
 pub fn inspect(env: &Env, req: &Request) -> Result<Inspection, LauncherError> {
     let root = plan::product_root(req.d2r, req.release);
-    plan::inspect(&*lock(env.state)?, req, &root)
+    plan::inspect(env.state, req, &root)
 }
 
 fn refuse(conflicts: &[Conflict]) -> Result<(), LauncherError> {
@@ -195,6 +195,8 @@ impl Steps for OpSteps<'_> {
                 for &i in packs {
                     let a = &m.packs[i].archive;
                     let dest = tx.pack(a);
+                    // Never read through a link at a cached pack's name.
+                    sibling_exists(&dest, false)?;
                     let mut partial = dest.clone().into_os_string();
                     partial.push(".partial");
                     self.env.downloader.fetch_verified(
@@ -218,7 +220,7 @@ impl Steps for OpSteps<'_> {
             Boundary::StagedInventoryVerified => {
                 verify_staging(&tx, &staged_inventory(self.req, packs)?, cancel)?;
                 // Recheck preservation right before the first live mutation.
-                let fresh = plan::inspect(&*lock(self.env.state)?, self.req, &paths.root)?;
+                let fresh = plan::inspect(self.env.state, self.req, &paths.root)?;
                 refuse(&fresh.conflicts)?;
                 let moves = |i: &Inspection| {
                     let p = &i.plan;
@@ -343,7 +345,8 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
     let guard = WriteGuard::check(&product_root)?;
     let op_lock = OperationLock::acquire(&guard)?;
     refuse_pending_journal(guard.root())?;
-    let insp = plan::inspect(&*lock(env.state)?, req, guard.root())?;
+    TransactionPaths::of(&guard).refuse_links()?;
+    let insp = plan::inspect(env.state, req, guard.root())?;
     refuse(&insp.conflicts)?;
     let preserved = insp.preserved.clone();
     let kept_files = !insp.plan.to_keep.is_empty();

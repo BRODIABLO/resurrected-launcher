@@ -11,7 +11,8 @@
 //! manifest (exactly its members, no empty dirs); any other file is the complete
 //! archive (exactly `files` + `empty_dirs`). `--reused` names packs already
 //! published and verified on the host (an earlier tag's asset); once any pack is
-//! given or reused, every pack must be exactly one of the two.
+//! given or reused, every pack must be exactly one of the two. With every pack
+//! declared reused, it also prints that no pack bytes were checked.
 //! Exit status: 0 valid, 1 invalid (each problem on stderr), 2 usage.
 
 use std::path::Path;
@@ -31,8 +32,10 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
-/// The problems found, and a note when the schema-4 packs were not checked.
-fn check(args: &[String], reused: &[&str]) -> Result<(Vec<String>, String), String> {
+/// The problems found, the summary, and a note when no pack bytes were checked.
+type Checked = (Vec<String>, String, Option<String>);
+
+fn check(args: &[String], reused: &[&str]) -> Result<Checked, String> {
     let manifest_bytes = read(&args[0])?;
     let manifest =
         ReleaseManifest::parse(&manifest_bytes).map_err(|e| format!("{}: {e}", args[0]))?;
@@ -125,7 +128,8 @@ fn check(args: &[String], reused: &[&str]) -> Result<(Vec<String>, String), Stri
             )
         }
     };
-    Ok((problems, summary))
+    let note = manifest.unchecked_packs_note(&given, reused);
+    Ok((problems, summary, note))
 }
 
 /// `7za l -slt` entries as (path, size), size `None` for a directory.
@@ -182,11 +186,14 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     match check(args, &reused) {
-        Ok((problems, summary)) if problems.is_empty() => {
+        Ok((problems, summary, note)) if problems.is_empty() => {
             println!("{summary}: {}", args.join(" "));
+            if let Some(note) = note {
+                println!("{note}");
+            }
             ExitCode::SUCCESS
         }
-        Ok((problems, _)) => {
+        Ok((problems, _, _)) => {
             for p in &problems {
                 eprintln!("invalid: {p}");
             }

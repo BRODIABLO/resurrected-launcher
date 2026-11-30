@@ -5,9 +5,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::download::verify_file;
 use super::journal::io_error;
 use super::paths::{cached_pack, pack_cache, pack_cache_exists, under};
 use super::preflight::SpaceNeeds;
@@ -187,13 +187,21 @@ fn check_request(state: &StateStore, req: &Request) -> Result<(), LauncherError>
 
 /// Decides the plan for `req` against the live root `root` (the guarded product
 /// root). Refusals of the request itself are errors; conflicts are data.
+///
+/// State is locked only to check the request, never while the disk is read and
+/// hashed, so Play and page reads don't wait on an inspection (#298).
 pub fn inspect(
-    state: &StateStore,
+    state: &Mutex<StateStore>,
     req: &Request,
     root: &Path,
 ) -> Result<Inspection, LauncherError> {
     use OperationKind::*;
-    check_request(state, req)?;
+    check_request(
+        &*state
+            .lock()
+            .map_err(|_| LauncherError::new(ErrorCode::Internal, "state lock poisoned"))?,
+        req,
+    )?;
     let (kind, new) = (req.kind, req.release);
     // Repair restores the installed release, so it is its own baseline.
     let baseline = if kind == Repair {
@@ -418,17 +426,18 @@ pub fn inspect(
                     })
                     .collect();
                 let chosen = insp.packs.iter().map(|&i| &new.packs[i]);
-                // Packs a failed attempt already verified are reused, not fetched.
+                // Packs a failed attempt left in the cache are reused, not fetched.
+                // Size only: inspection runs up to three times per operation, and
+                // the download step hashes each cached pack once before it is used.
                 let cache = pack_cache(root);
                 let cached = pack_cache_exists(&cache).unwrap_or(false);
-                let never = std::sync::atomic::AtomicBool::new(false);
                 plan.space.download = chosen
                     .clone()
                     .filter(|p| {
                         let a = &p.archive;
                         !(cached
-                            && verify_file(&cached_pack(&cache, a), a.size, &a.sha256, &never)
-                                .unwrap_or(false))
+                            && std::fs::symlink_metadata(cached_pack(&cache, a))
+                                .is_ok_and(|m| m.is_file() && m.len() == a.size))
                     })
                     .map(|p| p.archive.size)
                     .sum();
