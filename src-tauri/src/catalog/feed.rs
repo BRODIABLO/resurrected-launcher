@@ -76,7 +76,11 @@ pub struct Feed {
 
 impl Feed {
     pub fn parse(bytes: &[u8]) -> Result<Self, CatalogError> {
-        check::parse::<RawFeed>(bytes)?.validate()
+        check::parse::<RawFeed>(
+            bytes,
+            super::FEED_SCHEMA_VERSION..=super::FEED_SCHEMA_VERSION,
+        )?
+        .validate()
     }
 
     pub fn product(&self, id: &ProductId) -> Option<&FeedProduct> {

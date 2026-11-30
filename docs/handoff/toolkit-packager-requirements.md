@@ -40,10 +40,10 @@ Run the launcher's own validator on the output before publishing. From a checkou
 
 ```text
 cd src-tauri
-cargo run --locked --example validate-release -- <release-manifest.json> <feed.json> [<archive.7z>]
+cargo run --locked --example validate-release -- <release-manifest.json> <feed.json> [<archive.7z>...] [--reused <content_id>...]
 ```
 
-It parses both documents with `ReleaseManifest::parse` and `Feed::parse`, and checks that the feed recommends this manifest with its exact `manifest_size` and `manifest_sha256`. Given the archive, it also checks `archive.size` and `archive.sha256` and lists the archive with the bundled 7-Zip (`src-tauri/resources/7zip/7za.exe`): the entries must be exactly `files` + `empty_dirs` under the one top-level `<folder>/`, with matching sizes. It prints `valid: ...` and exits 0, or prints one `invalid: ...` line per problem and exits 1. Wrong arguments exit 2.
+It parses both documents with `ReleaseManifest::parse` (manifest schema 3 or 4) and `Feed::parse`, and checks that the feed recommends this manifest with its exact `manifest_size` and `manifest_sha256`. Each archive given is checked for its size and SHA-256 and listed with the bundled 7-Zip (`src-tauri/resources/7zip/7za.exe`). A file named `pack-<content_id>.7z` is that pack of a schema-4 manifest: its entries must be exactly the pack's member files under the one top-level `<folder>/`, with matching sizes, and no empty dirs. Any other file is the complete archive: exactly `files` + `empty_dirs`. For a schema-4 manifest, pass each newly built pack file, and name every reused pack (an asset of an earlier tag, already verified on the host by its size and SHA-256) after `--reused` by its `content_id`. Once any pack is given or reused, every pack must be exactly one of the two. A pack that is neither, a reused `content_id` that is not a pack of the release, or a pack that is both is a problem. It then prints `valid: <n> of <total> packs checked, <m> declared reused`. With no pack given and none reused, it prints `valid, but pack archives not checked: ...`, which checks the metadata only. A pack-only release needs no complete archive. It prints `valid: ...` and exits 0, or prints one `invalid: ...` line per problem and exits 1. Wrong arguments exit 2.
 
 ## Feed
 

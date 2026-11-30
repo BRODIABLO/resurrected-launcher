@@ -155,9 +155,12 @@ fn get(server: &FixtureServer, path: &str) -> (u16, Option<String>, std::io::Res
 fn fixture_server_serves_a_release_archive() {
     let release = release(PD2R_1);
     let server = FixtureServer::start();
-    let archive = server.serve(&release);
+    let archive = server.serve(&release).unwrap();
     assert!(archive.url.starts_with("https://127.0.0.1:"));
-    assert_eq!(archive.sha256, release.manifest.archive.sha256);
+    assert_eq!(
+        archive.sha256,
+        release.manifest.archive.as_ref().unwrap().sha256
+    );
     let (status, _, body) = get(&server, &release.archive_path());
     assert_eq!(status, 200);
     assert_eq!(sha256(&body.unwrap()), archive.sha256);

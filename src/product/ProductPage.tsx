@@ -203,7 +203,9 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
   const [releases, setReleases] = useState<ReleaseNotes[] | null>(null);
   const [dialog, setDialog] = useState<DialogState>(() => (open === "d2r-choose" ? { kind: "locate" } : null));
   const [installInspection, setInstallInspection] = useState<Inspection | null>(null);
-  const [repairInspection, setRepairInspection] = useState<Inspection | null>(null);
+  /** The inspection of the operation last started from this page: what repair restores, and what
+   *  any operation downloads (issue 295). */
+  const [opInspection, setOpInspection] = useState<Inspection | null>(null);
   const [showFix, setShowFix] = useState(false);
   // Issue 138: one action at a time, busy from the click until its result or dialog arrives.
   // Shared per API and product, so leaving the page mid-request and coming back keeps it busy.
@@ -282,6 +284,7 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
       // Toasts from earlier outcomes only: this operation's own outcome can arrive before start answers.
       const shown = outcomeToastsOf(toast, product.id);
       const stale = [...shown];
+      setOpInspection(inspection);
       try {
         await api.startOperation({ product_id: product.id, kind, ...consent }, inspection);
       } catch (e) {
@@ -343,7 +346,6 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
         setDialog({ kind: "save-breaking", op: kind, inspection });
         return;
       }
-      if (kind === "repair") setRepairInspection(inspection);
       await start(kind, inspection);
     },
     [api, product.id, installedId, start, fail, openConsent],
@@ -484,7 +486,9 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
     }
     if (stats.speed !== null) parts.push(`${formatBytes(stats.speed)}/s`);
     if (stats.secondsLeft !== null) parts.push(formatTimeLeft(stats.secondsLeft));
-    return parts.join(" · ") || "Starting…";
+    // Before the first progress event: the bytes this operation will download.
+    const planned = opInspection && opInspection.download_bytes > 0 ? `${formatBytes(opInspection.download_bytes)} to download` : null;
+    return parts.join(" · ") || planned || "Starting…";
   };
   const problem = state.catalog.status === "failed" ? catalogProblemText(state.catalog.error, product.short) : null;
   const opVerb = state.running === "update" ? "Updating to" : "Downloading";
@@ -538,6 +542,9 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
                   offered,
                   missing > 0 &&
                     `${formatCount(missing)} ${missing === 1 ? "file" : "files"} missing from the ${product.short} in your game folder`,
+                  installInspection &&
+                    installInspection.download_bytes > 0 &&
+                    `${formatBytes(installInspection.download_bytes)} to download`,
                   installInspection && `${formatBytes(installInspection.space_needed)} free space needed`,
                 ]
                   .filter(Boolean)
@@ -584,7 +591,8 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
         if (stats.filesDone !== null && stats.filesTotal !== null) {
           parts.push(`Checked ${formatCount(stats.filesDone)} of ${formatCount(stats.filesTotal)} files`);
         }
-        if (repairInspection) parts.push(`${formatCount(repairInspection.files_replaced_or_removed)} to restore`);
+        if (opInspection) parts.push(`${formatCount(opInspection.files_replaced_or_removed)} to restore`);
+        if (opInspection && opInspection.download_bytes > 0) parts.push(`${formatBytes(opInspection.download_bytes)} to download`);
         parts.push("saves and edited filters are kept");
         return (
           <Progress compact={compact} label="Repairing" percent={percent} detail={parts.join(" · ")} cancelLabel="Cancel" {...cancelProps} />

@@ -23,7 +23,7 @@ pub(crate) use check::https as public_https;
 pub use error::CatalogError;
 pub use feed::{Availability, Feed, FeedProduct, ReleasePointer, MAX_MANIFEST_SIZE};
 pub use manifest::{
-    Archive, ArchiveFormat, Compatibility, GameBuild, LoaderBuild, Ownership, Platform,
+    Archive, ArchiveFormat, Compatibility, GameBuild, LoaderBuild, Ownership, Pack, Platform,
     ReleaseManifest, ReleaseStatus, Saves, Setting,
 };
 pub use sync::{
@@ -31,10 +31,15 @@ pub use sync::{
     FEED_IDENTITY, MAX_FEED_SIZE,
 };
 
-/// Schema version of the feed and release manifest this launcher reads. Schema 2 is
-/// the toolkit packager's current output and is incomplete for the safe-update
-/// contract (#6); a newer schema means a launcher update is required.
-pub const SCHEMA_VERSION: u32 = 3;
+/// Schema version of the release feed this launcher reads. Schema 2 is the toolkit
+/// packager's old output and is incomplete for the safe-update contract (#6); a
+/// newer schema means a launcher update is required.
+pub const FEED_SCHEMA_VERSION: u32 = 3;
+
+/// Release manifest schemas this launcher reads: 3 (one complete archive) and 4
+/// (content-addressed packs, `docs/specs/release-packs.md`). Older is invalid; newer
+/// means a launcher update is required.
+pub const MANIFEST_SCHEMA_VERSIONS: std::ops::RangeInclusive<u32> = 3..=4;
 
 #[cfg(test)]
 mod save_format_tests;

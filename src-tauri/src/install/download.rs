@@ -250,14 +250,32 @@ impl Downloader {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Fetched, LauncherError> {
-        let dest = paths.archive();
+        self.fetch_verified(
+            source,
+            paths.archive(),
+            paths.download_partial(),
+            cancel,
+            progress,
+        )
+    }
+
+    /// [`Downloader::fetch`] into `dest` through `partial` (both beside the product
+    /// root, such as a pack in [`TransactionPaths::packs`]): a verified `dest` is
+    /// reused, anything else is downloaded again from zero.
+    pub fn fetch_verified(
+        &self,
+        source: &Archive,
+        dest: &Path,
+        partial: &Path,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Fetched, LauncherError> {
         if fs::symlink_metadata(dest).is_ok() {
             if verify_file(dest, source.size, &source.sha256, cancel)? {
                 return Ok(Fetched::Reused);
             }
             fs::remove_file(dest).map_err(|e| io_error("removing unverified", dest, e))?;
         }
-        let partial = paths.download_partial();
         let expect = Expect::Exact {
             size: source.size,
             sha256: &source.sha256,

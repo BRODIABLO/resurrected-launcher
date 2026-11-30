@@ -24,6 +24,9 @@
 //! | [`FOREVER_1`] | A second product (`mods/Forever`), for "other products untouched". |
 //! | [`PD2R_REAL_LAYOUT`] | The published PD2R tree (`mods/PD2Resurrected`: `PD2Resurrected.mpq/`, `modinfo.json`, `d2rloader/{metadata.json,config,plugins}`) with fake bytes. Shipped defaults `d2rloader/config/{d2rloader.toml,filter.json}`; required TOML setting `d2rcore.save_format.mode = "extended"`. |
 //!
+//! [`pack_release`] returns a schema-4 release (#295) whose packs are real 7z files
+//! (see [`PACK_RELEASES`]); [`FixtureServer::serve_packs`] serves them.
+//!
 //! [`malicious`] returns [`PD2R_1`] with a hostile archive (see [`Malice`]) whose
 //! manifest `archive.size`/`sha256` match the hostile bytes, so download
 //! verification passes and only extraction can refuse it. Its `release_id` is
@@ -129,7 +132,10 @@ fn hex(bytes: &[u8]) -> String {
 pub struct FixtureRelease {
     pub manifest: ReleaseManifest,
     pub manifest_json: Vec<u8>,
+    /// Empty for a pack-only release.
     pub archive: Vec<u8>,
+    /// Schema 4: the 7z bytes of `manifest.packs[i]`. Empty in schema 3.
+    pub packs: Vec<Vec<u8>>,
     /// Manifest-relative path to bytes, exactly the manifest `files`.
     pub payload: BTreeMap<String, Vec<u8>>,
 }
@@ -265,7 +271,7 @@ fn run_7z(cwd: &Path, args: &[&str]) {
     );
 }
 
-fn junction(link: &Path, target: &Path) {
+pub fn junction(link: &Path, target: &Path) {
     // A junction needs no privilege, unlike a symlink.
     let status = Command::new("cmd")
         .arg("/C")
@@ -282,7 +288,7 @@ fn junction(link: &Path, target: &Path) {
 /// The 7z archive of `payload` plus `empty_dirs` in the published layout: one
 /// top-level `top` folder (the `install_root` folder) holding the tree, with
 /// `malice` applied.
-fn archive(
+pub fn archive(
     top: &str,
     payload: &BTreeMap<String, Vec<u8>>,
     empty_dirs: &[String],
@@ -374,8 +380,164 @@ fn build(name: &str, malice: Option<Malice>) -> FixtureRelease {
         manifest,
         manifest_json,
         archive,
+        packs: Vec::new(),
         payload,
     }
+}
+
+// ---- schema-4 pack releases (#295) ----
+
+pub const PACK_1: &str = "pd2r-packs-1";
+pub const PACK_2: &str = "pd2r-packs-2";
+pub const PACK_3: &str = "pd2r-packs-3";
+pub const PACK_4: &str = "pd2r-packs-4";
+pub const PACK_5: &str = "pd2r-packs-5";
+
+pub const LAYOUT_ACT1: &str = "PD2R.mpq/data/global/tiles/act1/town.ds1";
+pub const LAYOUT_ACT2: &str = "PD2R.mpq/data/global/tiles/act2/town.ds1";
+pub const ART_ACT1: &str = "PD2R.mpq/data/hd/act1/town.texture";
+pub const ART_ACT2: &str = "PD2R.mpq/data/hd/act2/well.texture";
+
+/// The pack release chain, in publishing order. Each is [`PD2R_1`]'s payload plus
+/// two layouts and two art files, grouped into packs `core` (PD2R_1's files),
+/// `layouts`, `art-act1` and `art-act2`:
+///
+/// | Release | Change from the one before |
+/// | --- | --- |
+/// | [`PACK_1`] | (base) |
+/// | [`PACK_2`] | [`LAYOUT_ACT1`] edited: only `layouts` is new |
+/// | [`PACK_3`] | [`ART_ACT1`] edited: only `art-act1` is new |
+/// | [`PACK_4`] | [`ART_ACT2`] deleted: `art-act2` is gone, nothing is new |
+/// | [`PACK_5`] | [`PACK_3`]'s files again: nothing is new |
+///
+/// A pack is served at `/pd2r/<first release holding it>/pack-<content_id>.7z`,
+/// so later releases reuse earlier tags like a real publish.
+pub const PACK_RELEASES: [&str; 5] = [PACK_1, PACK_2, PACK_3, PACK_4, PACK_5];
+
+/// A schema-4 release of [`PACK_RELEASES`]. Built once per test process.
+pub fn pack_release(id: &str) -> FixtureRelease {
+    static CHAIN: OnceLock<Vec<FixtureRelease>> = OnceLock::new();
+    CHAIN
+        .get_or_init(build_pack_chain)
+        .iter()
+        .find(|r| r.release_id() == id)
+        .unwrap_or_else(|| panic!("{id} is not a pack release"))
+        .clone()
+}
+
+/// The pack group of a manifest path.
+fn pack_group(path: &str) -> &'static str {
+    if path.contains("/tiles/") {
+        "layouts"
+    } else if path.contains("/hd/act1/") {
+        "art-act1"
+    } else if path.contains("/hd/act2/") {
+        "art-act2"
+    } else {
+        "core"
+    }
+}
+
+fn pack_payload(id: &str) -> BTreeMap<String, Vec<u8>> {
+    let mut p = release(PD2R_1).payload;
+    p.insert(LAYOUT_ACT1.into(), b"act 1 town layout v1".to_vec());
+    p.insert(LAYOUT_ACT2.into(), b"act 2 town layout v1".to_vec());
+    p.insert(ART_ACT1.into(), vec![0xa1; 4096]);
+    p.insert(ART_ACT2.into(), vec![0xa2; 4096]);
+    if id != PACK_1 {
+        p.insert(LAYOUT_ACT1.into(), b"act 1 town layout v2, edited".to_vec());
+    }
+    if id != PACK_1 && id != PACK_2 {
+        p.insert(ART_ACT1.into(), vec![0xb1; 4096]);
+    }
+    if id == PACK_4 {
+        p.remove(ART_ACT2);
+    }
+    p
+}
+
+fn build_pack_chain() -> Vec<FixtureRelease> {
+    let dir = products_dir();
+    let mut base = read_json(&dir.join("base.json"));
+    let shipped = strings(base.as_object_mut().unwrap().remove("shipped_defaults"));
+    let install_root = base["install_root"].as_str().unwrap();
+    let top = install_root.strip_prefix("mods/").unwrap().to_owned();
+    // content_id -> (URL path, 7z bytes); the first release holding it wins.
+    let mut published: BTreeMap<String, (String, Vec<u8>)> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (n, id) in PACK_RELEASES.into_iter().enumerate() {
+        let payload = pack_payload(id);
+        let mut groups: BTreeMap<&str, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+        for (path, bytes) in &payload {
+            groups
+                .entry(pack_group(path))
+                .or_default()
+                .insert(path.clone(), bytes.clone());
+        }
+        let names: Vec<&str> = groups.keys().copied().collect();
+        let mut packs_json = Vec::new();
+        let mut packs = Vec::new();
+        for (name, members) in &groups {
+            // Manifest paths are ASCII here, so BTreeMap order is UTF-8 byte order.
+            let mut canonical = String::from("d2r-pack-content-v1\n");
+            for (path, bytes) in members {
+                canonical.push_str(&format!("{path}\t{}\t{}\n", bytes.len(), hex(bytes)));
+            }
+            let cid = hex(canonical.as_bytes());
+            let (url_path, bytes) = published
+                .entry(cid.clone())
+                .or_insert_with(|| {
+                    (
+                        format!("/pd2r/{id}/pack-{cid}.7z"),
+                        archive(&top, members, &[], None),
+                    )
+                })
+                .clone();
+            packs_json.push(json!({
+                "name": name,
+                "content_id": cid,
+                "archive": {
+                    "url": format!("{FIXTURE_HOST}{url_path}"),
+                    "format": "7z",
+                    "size": bytes.len(),
+                    "sha256": hex(&bytes),
+                    "file_count": members.len(),
+                    "total_size": members.values().map(Vec::len).sum::<usize>(),
+                }
+            }));
+            packs.push(bytes);
+        }
+        let mut doc = base.clone();
+        doc["schema_version"] = json!(4);
+        doc["release_id"] = json!(id);
+        doc["display_version"] = json!(format!("packs {}", n + 1));
+        doc["release_date"] = json!(format!("2026-12-0{}", n + 1));
+        doc["packs"] = json!(packs_json);
+        doc["files"] = payload
+            .iter()
+            .map(|(path, bytes)| {
+                let ownership = if shipped.contains(path) {
+                    "shipped_default"
+                } else {
+                    "managed"
+                };
+                let pack = names.iter().position(|g| *g == pack_group(path)).unwrap();
+                json!({ "path": path, "size": bytes.len(), "sha256": hex(bytes),
+                        "ownership": ownership, "pack": pack })
+            })
+            .collect();
+        let manifest_json = serde_json::to_vec_pretty(&doc).unwrap();
+        let manifest = ReleaseManifest::parse(&manifest_json)
+            .unwrap_or_else(|e| panic!("fixture {id} fails validation: {e:?}"));
+        out.push(FixtureRelease {
+            manifest,
+            manifest_json,
+            archive: Vec::new(),
+            packs,
+            payload,
+        });
+    }
+    out
 }
 
 /// A schema-3 release feed recommending each of `releases` (one per product).
@@ -603,8 +765,8 @@ impl FixtureServer {
     }
 
     /// Serves the release's archive and manifest; returns its manifest
-    /// [`Archive`] pointing at this server.
-    pub fn serve(&self, release: &FixtureRelease) -> Archive {
+    /// [`Archive`] pointing at this server (`Some`, for the field it replaces).
+    pub fn serve(&self, release: &FixtureRelease) -> Option<Archive> {
         self.route(
             &release.archive_path(),
             Reply::Body(release.archive.clone()),
@@ -613,10 +775,51 @@ impl FixtureServer {
             &release.manifest_path(),
             Reply::Body(release.manifest_json.clone()),
         );
-        Archive {
+        let archive = release
+            .manifest
+            .archive
+            .clone()
+            .expect("a schema-3 release");
+        Some(Archive {
             url: self.url(&release.archive_path()),
-            ..release.manifest.archive.clone()
+            ..archive
+        })
+    }
+
+    /// Serves a pack release's packs and manifest; returns its manifest with every
+    /// pack URL pointing at this server.
+    pub fn serve_packs(&self, release: &FixtureRelease) -> ReleaseManifest {
+        self.route(
+            &release.manifest_path(),
+            Reply::Body(release.manifest_json.clone()),
+        );
+        let mut manifest = release.manifest.clone();
+        for (pack, bytes) in manifest.packs.iter_mut().zip(&release.packs) {
+            let path = pack
+                .archive
+                .url
+                .strip_prefix(FIXTURE_HOST)
+                .unwrap()
+                .to_owned();
+            self.route(&path, Reply::Body(bytes.clone()));
+            pack.archive.url = self.url(&path);
         }
+        manifest
+    }
+
+    /// The server path of pack `name` of `release`.
+    pub fn pack_path(release: &FixtureRelease, name: &str) -> String {
+        let pack = release
+            .manifest
+            .packs
+            .iter()
+            .find(|p| p.name == name)
+            .unwrap();
+        pack.archive
+            .url
+            .strip_prefix(FIXTURE_HOST)
+            .unwrap()
+            .to_owned()
     }
 
     /// Requested paths, in order.

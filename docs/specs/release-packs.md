@@ -45,7 +45,7 @@ From 0.1.6 on (#277, commit 2224d80), a product whose manifest fails stays apart
 1. Release the launcher that reads schema 4, and let players self-update (owner approval).
 2. The owner decides when a product's first schema-4 release goes out. From then on, players on older launchers see "update the launcher" for that product and keep its last schema-3 release.
 3. Upload the release's new pack assets, the optional complete archive and `release-manifest.json` to the product's release tag. Never overwrite an existing asset.
-4. Download every pack URL the manifest references, reused ones on earlier tags included, and check its `size` and `sha256`. Run `validate-release` from a launcher that reads schema 4, with each newly built pack archive.
+4. Verify that every pack URL the manifest references, reused ones on earlier tags included, is published with the expected `size` and `sha256`: by the host's asset API digest where available, otherwise by downloading it. A reused pack must not need a full re-download on a routine release. Run `validate-release` from a launcher that reads schema 4, with each newly built pack archive, and `--reused <content_id>...` for the reused packs verified above, so every pack is accounted for without downloading the reused ones again.
 5. Replace `feed.json` last. If you stop earlier, the old feed still points at a complete release.
 
 ## Manifest changes
@@ -147,7 +147,7 @@ Each rule has a fixture in `fixtures/catalog/packs/invalid/`, named `<rule>.json
 | Pack `format` not `7z` | `pack-format` | `Malformed` |
 | Any archive `size` of 2 GiB (2,147,483,648) or more | `pack-too-large` | `InvalidField` |
 | Unsafe path (existing `RelativePath` rules) | `unsafe-path` | `UnsafePath` |
-| Schema 3 carrying `packs`/`pack` (legacy stays strict) | `schema-3-with-packs` | `Malformed` |
+| Schema 3 carrying `packs`/`pack`, even as `null` (legacy stays strict; `_null`, `_pack-null`) | `schema-3-with-packs` | `Malformed` |
 
 The summed totals stay consistent by construction: every file is in exactly one pack, and each pack's totals equal its members, so the packs' `file_count` values add up to `files.length` and their sizes to the inventory total. The existing schema-3 rules still apply in full: placeholders, URLs, paths, ownership, `previous_default_sha256`, compatibility and saves.
 
@@ -164,6 +164,8 @@ Packager-only rules:
 Releases are compared by `content_id`. Two packs with equal `content_id` hold identical files, so if the installed files verify, nothing is downloaded. A planner requests the unique packs that contain at least one missing or changed file it needs. It verifies each pack as above, and extracts only what it needs from a verified pack. The pack's asset identity is `(url, size, sha256)`. Immutability (`release_changed`) is unchanged.
 
 Pack extraction only stages files. Ownership, shipped-default preservation (`previous_default_sha256` included), backups, removals and the transactional apply are exactly schema 3's.
+
+Temporary disk and the pack cache (as implemented in #297). Verified packs are kept in `<product root>.resurrected-packs/<sha256>.7z` so a retry after a failure or crash reuses them. Temporary disk is at most the needed packs' sizes plus their staged members, which is never more than schema 3's archive plus staging. Each operation's download step first deletes every cached entry its plan does not reuse, so the cache holds at most the packs of the last attempted operation. The next committed operation on that product removes the cache, uninstall included. A cache is left only beside a product root the launcher never operates on again, for example after the D2R location changes.
 
 ## Fixtures
 

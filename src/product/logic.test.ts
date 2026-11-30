@@ -346,6 +346,7 @@ describe("existingOf (issue 126)", () => {
     save_breaking_notice: null,
     breaks_saves: false,
     space_needed: 0,
+    download_bytes: 0,
     token: "t",
     ...o,
   });

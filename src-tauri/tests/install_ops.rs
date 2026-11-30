@@ -1033,7 +1033,7 @@ fn clean_install_too_full_for_the_carry_forward_is_refused_up_front() {
     clean.consent_clean_install = true;
     clean.earlier = &earlier;
     let staged: u64 = r2.payload.values().map(|b| b.len() as u64).sum();
-    let base = listed.archive.size + staged;
+    let base = listed.archive.as_ref().unwrap().size + staged;
     let before = tree(&root);
 
     let tight = Env {

@@ -225,7 +225,7 @@ export const SCENES: readonly Scene[] = [
     label: "Existing install to adopt",
     state: base(notInstalled),
     notes: [r("0.4.2", 3, NOTES_042)],
-    inspections: { install: { files_added: 0, files_replaced_or_removed: 0, files_kept: 2341, space_needed: 0 } },
+    inspections: { install: { files_added: 0, files_replaced_or_removed: 0, files_kept: 2341, space_needed: 0, download_bytes: 0 } },
   }),
   scene({
     key: "clean-install",
@@ -515,6 +515,7 @@ export function createFixtureApi(key: string, options: FixtureOptions = {}): Fix
         ? "alpha 0.5.0 changes the save format. Characters from 0.4.x may not load."
         : null,
       space_needed: Math.round(3.6 * GB),
+      download_bytes: Math.round(1.2 * GB),
       token: `${request.kind}-token`,
       ...s.inspections?.[request.kind],
     };

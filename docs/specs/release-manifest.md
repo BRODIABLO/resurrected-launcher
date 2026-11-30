@@ -45,7 +45,7 @@ One per release, published as a durable public asset next to the archive. See `f
 
 | Field | Rule |
 | --- | --- |
-| `schema_version` | `3` (or `4`, see [release-packs.md](release-packs.md), once a launcher implements it). Higher: "a launcher update is required" (`launcher_update_required`). Lower or `schemaVersion` (schema 2): `metadata_invalid`. |
+| `schema_version` | `3` or `4` (see [release-packs.md](release-packs.md); read by launchers after 0.1.9). Higher: "a launcher update is required" (`launcher_update_required`). Lower or `schemaVersion` (schema 2): `metadata_invalid`. |
 | `product_id`, `release_id` | As in the feed. The manifest must match the feed entry that pointed to it. |
 | `display_version` | Non-empty text shown to players. |
 | `release_date` | `YYYY-MM-DD`. |
@@ -59,7 +59,7 @@ One per release, published as a durable public asset next to the archive. See `f
 | Field | Rule |
 | --- | --- |
 | `install_root` | `mods/<folder>`, relative to the selected D2R installation, for example `mods/PD2Resurrected`. The folder may not start with `-`, so `-mod <folder>` cannot read as a loader switch. No absolute or publisher-chosen destinations. Launch selects the product only as `-mod <folder>`, so no `default_mod` loader setting is required. The schema-2 `launch.launch_arguments` are dropped on purpose: publisher-supplied arguments are not allowed. |
-| `archive` | `{url, format, size, sha256, file_count, total_size}`. One complete archive; repairs and updates download all of it, no deltas. `url` is HTTPS; `format` is `7z`; `size` and `sha256` are required and real. `file_count` and `total_size` must equal the count and size sum of `files`, and a sum that overflows 64 bits is inconsistent. |
+| `archive` | `{url, format, size, sha256, file_count, total_size}`. One complete archive; in schema 3, repairs and updates download all of it, no deltas (schema 4 downloads only the packs it needs, see [release-packs.md](release-packs.md)). `url` is HTTPS; `format` is `7z`; `size` and `sha256` are required and real. `file_count` and `total_size` must equal the count and size sum of `files`, and a sum that overflows 64 bits is inconsistent. |
 | `files` | Every file the archive unpacks into `install_root`: `{path, size, sha256, ownership}`, plus the optional `previous_default_sha256` described under Ownership. Must not be empty. |
 | `empty_dirs` | Directories that must exist although they hold no file. |
 

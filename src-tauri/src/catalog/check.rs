@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::contract::{ProductId, RelativePath, Sha256Digest};
 
-use super::{CatalogError, SCHEMA_VERSION};
+use super::CatalogError;
 
 /// Key fragments that mean "run something". The boundary is `deny_unknown_fields` on
 /// every wire struct; this list only gives commands and scripts their own error.
@@ -17,7 +17,11 @@ const EXECUTABLE_KEYS: [&str; 7] = [
 
 /// JSON -> schema check -> declarative check -> typed raw struct, in that order, so
 /// a newer schema always reports "launcher update required" whatever its shape.
-pub(super) fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, CatalogError> {
+/// `supported` is the document's readable schema range.
+pub(super) fn parse<T: DeserializeOwned>(
+    bytes: &[u8],
+    supported: std::ops::RangeInclusive<u32>,
+) -> Result<T, CatalogError> {
     let value: Value =
         serde_json::from_slice(bytes).map_err(|e| CatalogError::Malformed(e.to_string()))?;
     // Schema 2 (the current packager output) spells it `schemaVersion`.
@@ -26,7 +30,7 @@ pub(super) fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, CatalogError
         .or_else(|| value.get("schemaVersion"))
         .and_then(Value::as_u64)
         .ok_or_else(|| CatalogError::Malformed("missing schema_version".to_owned()))?;
-    if found != u64::from(SCHEMA_VERSION) {
+    if !(u64::from(*supported.start())..=u64::from(*supported.end())).contains(&found) {
         return Err(CatalogError::UnsupportedSchema { found });
     }
     if let Some(key) = executable_key(&value) {

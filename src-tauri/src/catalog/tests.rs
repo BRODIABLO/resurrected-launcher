@@ -5,8 +5,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::contract::{
-    ErrorCode, InventoryError, LauncherError, PathError, ProductId, RelativePath, Sha256Digest,
+    ErrorCode, ExpectedFile, InventoryError, LauncherError, PathError, ProductId, RelativePath,
+    Sha256Digest,
 };
+
+use sha2::Digest;
 
 use super::*;
 
@@ -176,7 +179,7 @@ fn manifest_rejections() -> Vec<(&'static str, CatalogError)> {
                 field: field("archive.total_size"),
             },
         ),
-        ("unsupported-schema", UnsupportedSchema { found: 4 }),
+        ("unsupported-schema", UnsupportedSchema { found: 5 }),
         ("schema-2", UnsupportedSchema { found: 2 }),
         (
             "command",
@@ -297,7 +300,7 @@ fn valid_release_manifest_describes_the_release() {
     assert_eq!(m.product_id, ProductId("pd2r".to_owned()));
     assert_eq!(m.release_id, "pd2r-0.4.0-alpha.1");
     assert_eq!(m.status, ReleaseStatus::Alpha);
-    assert_eq!(m.archive.format, ArchiveFormat::SevenZip);
+    assert_eq!(m.archive.as_ref().unwrap().format, ArchiveFormat::SevenZip);
     assert_eq!(m.inventory.files().len(), 6);
     assert_eq!(m.inventory.empty_dirs(), [path("d2rloader/patches")]);
     assert_eq!(m.mod_folder(), "PD2R");
@@ -583,7 +586,7 @@ fn published_pd2r_0_1_0_alpha_manifest_matches_its_archive_listing() {
 
     assert_eq!(m.release_id, "pd2r-0.1.0-alpha");
     assert_eq!(m.mod_folder(), "PD2Resurrected");
-    assert_eq!(m.archive.size, 72_790_802);
+    assert_eq!(m.archive.as_ref().unwrap().size, 72_790_802);
     assert_eq!(m.inventory.files().len(), 577);
     let total: u64 = m.inventory.files().iter().map(|f| f.size).sum();
     assert_eq!(total, 1_699_496_572);
@@ -616,7 +619,8 @@ fn published_pd2r_0_1_0_alpha_manifest_matches_its_archive_listing() {
     let listing = String::from_utf8(fixture("real/pd2r-0.1.0-alpha/archive-listing.tsv")).unwrap();
     let header = format!(
         "# PD2Resurrected-0.1.0-alpha.7z\t{}\t{}",
-        m.archive.size, m.archive.sha256
+        m.archive.as_ref().unwrap().size,
+        m.archive.as_ref().unwrap().sha256
     );
     assert_eq!(listing.lines().next(), Some(header.as_str()));
     assert!(header.ends_with("b6e2bfbd2ff4d451727109d12f89d4fc262dbff89e0c35b54aeff5c602d2c152"));
@@ -699,4 +703,209 @@ fn release_manifest_rejects_a_header_image_off_https_or_the_allowed_hosts() {
     ] {
         assert_eq!(with_header_image(url).unwrap_err(), want, "{url}");
     }
+}
+
+// Schema 4 (#295): the shared pack fixtures in `fixtures/catalog/packs/`.
+
+fn packs_dir(sub: &str) -> Vec<(String, Vec<u8>)> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../fixtures/catalog/packs")
+        .join(sub);
+    let mut out: Vec<(String, Vec<u8>)> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().into_string().unwrap(),
+                fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// The spec's validation table: the `CatalogError` class of each rule.
+fn class(e: &CatalogError) -> &'static str {
+    match e {
+        CatalogError::Malformed(_) => "Malformed",
+        CatalogError::InvalidField { .. } => "InvalidField",
+        CatalogError::Inventory(_) => "Inventory",
+        CatalogError::ArchiveInconsistent { .. } => "ArchiveInconsistent",
+        CatalogError::PlaceholderVerification { .. } => "PlaceholderVerification",
+        CatalogError::NotHttps { .. } => "NotHttps",
+        CatalogError::UnsafePath { .. } => "UnsafePath",
+        _ => "other",
+    }
+}
+
+#[test]
+fn every_invalid_pack_fixture_fails_with_the_spec_error_class() {
+    let expected = [
+        ("archive-totals", "ArchiveInconsistent"),
+        ("content-id-mismatch", "ArchiveInconsistent"),
+        ("content-id-mismatch_uppercase", "ArchiveInconsistent"),
+        ("content-id-placeholder", "PlaceholderVerification"),
+        ("duplicate-path", "Inventory"),
+        ("pack-archive-placeholder", "PlaceholderVerification"),
+        ("pack-asset-name", "InvalidField"),
+        ("pack-asset-name_query", "InvalidField"),
+        ("pack-empty", "InvalidField"),
+        ("pack-format", "Malformed"),
+        ("pack-missing", "Malformed"),
+        ("pack-name-duplicate", "InvalidField"),
+        ("pack-name-invalid", "InvalidField"),
+        ("pack-too-large", "InvalidField"),
+        ("pack-totals", "ArchiveInconsistent"),
+        ("pack-unknown", "InvalidField"),
+        ("pack-url-not-https", "NotHttps"),
+        ("packs-empty", "InvalidField"),
+        ("packs-missing", "Malformed"),
+        ("schema-3-with-packs", "Malformed"),
+        ("schema-3-with-packs_null", "Malformed"),
+        ("schema-3-with-packs_pack-null", "Malformed"),
+        ("unsafe-path", "UnsafePath"),
+    ];
+    let on_disk = packs_dir("invalid");
+    let names: Vec<&str> = on_disk
+        .iter()
+        .map(|(n, _)| n.strip_suffix(".json").unwrap())
+        .collect();
+    assert_eq!(names, expected.map(|(n, _)| n));
+    for ((name, bytes), (_, want)) in on_disk.iter().zip(expected) {
+        let got = ReleaseManifest::parse(bytes).expect_err(name);
+        assert_eq!(class(&got), want, "{name}: {got}");
+        let e: LauncherError = got.into();
+        assert_eq!(e.code, ErrorCode::MetadataInvalid, "{name}");
+    }
+}
+
+#[test]
+fn every_valid_pack_fixture_parses_with_its_packs() {
+    for (name, bytes) in packs_dir("valid") {
+        if name.starts_with("feed-") {
+            continue;
+        }
+        let m = ReleaseManifest::parse(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(m.packs.len(), 5, "{name}");
+        assert_eq!(
+            m.archive.is_some(),
+            name == "packs-and-archive.json",
+            "{name}"
+        );
+        let members: usize = m.packs.iter().map(|p| p.inventory.files().len()).sum();
+        assert_eq!(members, m.inventory.files().len(), "{name}");
+        for p in &m.packs {
+            assert_eq!(p.content_id, manifest::pack_content_id(p.inventory.files()));
+            assert!(p
+                .archive
+                .url
+                .ends_with(&format!("/pack-{}.7z", p.content_id)));
+        }
+    }
+    let feed = Feed::parse(&fixture("packs/valid/feed-sequence-r3.json")).unwrap();
+    let r3 = fixture("packs/valid/sequence-r3.json");
+    let m = ReleaseManifest::parse(&r3).unwrap();
+    let product = feed.product(&m.product_id).unwrap();
+    product.check_manifest(&m).unwrap();
+    let Availability::Available(pointer) = &product.availability else {
+        panic!("r3 is available");
+    };
+    assert_eq!(pointer.manifest_size, r3.len() as u64);
+    let digest: String = sha2::Sha256::digest(&r3)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(pointer.manifest_sha256.to_string(), digest);
+}
+
+#[test]
+fn pack_identity_vectors_are_reproduced() {
+    let doc: serde_json::Value =
+        serde_json::from_slice(&fixture("packs/identity-vectors.json")).unwrap();
+    assert_eq!(doc["header"], "d2r-pack-content-v1\n");
+    let vectors = doc["vectors"].as_array().unwrap();
+    assert!(vectors.len() >= 6);
+    for v in vectors {
+        let files: Vec<ExpectedFile> = v["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| ExpectedFile {
+                path: path(f["path"].as_str().unwrap()),
+                size: f["size"].as_u64().unwrap(),
+                sha256: f["sha256"].as_str().unwrap().parse().unwrap(),
+            })
+            .collect();
+        assert_eq!(
+            manifest::pack_content_id(&files),
+            v["content_id"].as_str().unwrap(),
+            "{}",
+            v["name"]
+        );
+    }
+}
+
+#[test]
+fn pack_listings_must_hold_exactly_the_pack_members() {
+    let m = ReleaseManifest::parse(&fixture("packs/valid/sequence-r1.json")).unwrap();
+    let index = |name: &str| m.packs.iter().position(|p| p.name == name).unwrap();
+    for (file, bytes) in packs_dir("listings") {
+        let text = String::from_utf8(bytes).unwrap();
+        let rows: Vec<Vec<&str>> = text
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+            .map(|l| l.split('\t').collect())
+            .collect();
+        let entries: Vec<(&str, Option<u64>)> = rows
+            .iter()
+            .map(|r| (r[3], (r[0] == "F").then(|| r[1].parse().unwrap())))
+            .collect();
+        let pack = file.split('.').nth(1).unwrap();
+        let got = m.pack_mismatches(index(pack), &entries).unwrap();
+        assert_eq!(got.is_empty(), file.ends_with(".ok.tsv"), "{file}: {got:?}");
+    }
+    assert_eq!(m.pack_mismatches(m.packs.len(), &[]), None);
+}
+
+#[test]
+fn schema_3_manifests_still_parse_without_packs() {
+    let m = valid_manifest();
+    assert!(m.packs.is_empty());
+    assert!(m.archive.is_some());
+}
+
+/// `validate-release --reused`: each pack is given as a file or declared reused,
+/// never both, and a reused ID must be a pack of the release.
+#[test]
+fn pack_coverage_needs_each_pack_given_or_declared_reused() {
+    let m = ReleaseManifest::parse(&fixture("packs/valid/sequence-r3.json")).unwrap();
+    let ids: Vec<&str> = m.packs.iter().map(|p| p.content_id.as_str()).collect();
+    let all: Vec<usize> = (0..m.packs.len()).collect();
+
+    assert_eq!(
+        m.pack_coverage(&all, &[]),
+        Vec::<String>::new(),
+        "all given"
+    );
+    assert_eq!(
+        m.pack_coverage(&[0], &ids[1..]),
+        Vec::<String>::new(),
+        "rest reused"
+    );
+
+    let neither = m.pack_coverage(&[0], &ids[1..ids.len() - 1]);
+    assert_eq!(neither.len(), 1, "{neither:?}");
+    assert!(neither[0].contains("neither given nor declared --reused"));
+
+    let unknown = "f".repeat(64);
+    let got = m.pack_coverage(&all, &[unknown.as_str()]);
+    assert_eq!(
+        got,
+        [format!("--reused {unknown} is not a pack of this release")]
+    );
+
+    let both = m.pack_coverage(&all, &ids[..1]);
+    assert_eq!(both.len(), 1, "{both:?}");
+    assert!(both[0].contains("both given and declared --reused"));
 }

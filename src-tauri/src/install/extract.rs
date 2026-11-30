@@ -362,14 +362,113 @@ pub fn extract(
     paths: &TransactionPaths,
     cancel: &AtomicBool,
 ) -> Result<(), LauncherError> {
+    let archive = manifest
+        .archive
+        .as_ref()
+        .ok_or_else(|| internal("the release has no complete archive"))?;
     extract_kind(
         seven_zip,
-        manifest.archive.format.into(),
+        archive.format.into(),
         &manifest.inventory,
         manifest.mod_folder(),
         paths,
         cancel,
     )
+}
+
+/// Schema 4: stages packs `packs` of `manifest`, each already verified in
+/// [`TransactionPaths::pack`], into fresh staging, one at a time. Each pack's listing
+/// passes the same entry checks as [`extract`] against exactly its members (no
+/// empty dirs), is extracted into `unpack/` under [`TransactionPaths::packs`] and
+/// merged into staging. Then every required empty dir is created, and, when
+/// `local_root` is given (clean install, where staging becomes the whole live
+/// root), every inventory file still missing from staging is copied from there:
+/// the planner only leaves out packs whose files it found there with the release's
+/// bytes, and [`verify_staging`] checks every staged file afterwards.
+///
+/// Staging left behind and errors are as for [`extract`].
+pub fn extract_packs(
+    seven_zip: &SevenZip,
+    manifest: &ReleaseManifest,
+    packs: &[usize],
+    paths: &TransactionPaths,
+    local_root: Option<&Path>,
+    cancel: &AtomicBool,
+) -> Result<(), LauncherError> {
+    let top = manifest.mod_folder();
+    let staging = paths.staging();
+    let unpack = paths.packs().join("unpack");
+    let mut listed = Vec::with_capacity(packs.len());
+    // Every listing first, so a bad pack is refused before anything is written.
+    for &i in packs {
+        let pack = manifest
+            .packs
+            .get(i)
+            .ok_or_else(|| internal(format!("the release has no pack {i}")))?;
+        let archive = paths.pack(&pack.archive);
+        let kind: Kind = pack.archive.format.into();
+        validate(&seven_zip.list(&archive, kind)?, &pack.inventory, top)?;
+        listed.push((archive, kind));
+    }
+    fs::create_dir(staging).map_err(|e| io_error("creating staging", staging, e))?;
+    let result = (|| {
+        for (archive, kind) in &listed {
+            if fs::symlink_metadata(&unpack).is_ok() {
+                fs::remove_dir_all(&unpack).map_err(|e| io_error("removing", &unpack, e))?;
+            }
+            fs::create_dir(&unpack).map_err(|e| io_error("creating", &unpack, e))?;
+            seven_zip.extract_all(archive, *kind, &unpack, cancel)?;
+            merge(&unpack.join(top), staging)?;
+            fs::remove_dir_all(&unpack).map_err(|e| io_error("removing", &unpack, e))?;
+        }
+        for d in manifest.inventory.empty_dirs() {
+            let p = under(staging, d);
+            fs::create_dir_all(&p).map_err(|e| io_error("creating", &p, e))?;
+        }
+        let Some(live) = local_root else {
+            return Ok(());
+        };
+        for f in manifest.inventory.files() {
+            let to = under(staging, &f.path);
+            if fs::symlink_metadata(&to).is_ok() {
+                continue;
+            }
+            if cancel.load(Ordering::Relaxed) {
+                return Err(LauncherError::new(
+                    ErrorCode::Cancelled,
+                    "cancelled by the user",
+                ));
+            }
+            let from = under(live, &f.path);
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent).map_err(|e| io_error("creating", parent, e))?;
+            }
+            fs::copy(&from, &to).map_err(|e| io_error("copying", &from, e))?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(staging);
+        let _ = fs::remove_dir_all(&unpack);
+    }
+    result
+}
+
+/// Moves the tree under `from` into `to`, merging directories that already exist
+/// (packs share ancestors). Pack members are disjoint, so no file is replaced.
+fn merge(from: &Path, to: &Path) -> Result<(), LauncherError> {
+    for entry in fs::read_dir(from).map_err(|e| io_error("reading", from, e))? {
+        let entry = entry.map_err(|e| io_error("reading", from, e))?;
+        let (src, dst) = (entry.path(), to.join(entry.file_name()));
+        let meta = fs::symlink_metadata(&src).map_err(|e| io_error("reading", &src, e))?;
+        let into_dir = fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir() && !is_link(&m));
+        if meta.is_dir() && !is_link(&meta) && into_dir {
+            merge(&src, &dst)?;
+        } else {
+            fs::rename(&src, &dst).map_err(|e| io_error("moving into staging", &dst, e))?;
+        }
+    }
+    Ok(())
 }
 
 fn extract_kind(

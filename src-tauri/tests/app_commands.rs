@@ -595,7 +595,10 @@ fn install_command_installs_the_recommended_release_with_progress_events() {
     let last = bytes.last().expect("byte progress while downloading");
     assert_eq!(last.phase, Phase::Downloading);
     assert_eq!(last.bytes_done, last.bytes_total, "the final count is sent");
-    assert_eq!(last.bytes_total, Some(r1.manifest.archive.size));
+    assert_eq!(
+        last.bytes_total,
+        Some(r1.manifest.archive.as_ref().unwrap().size)
+    );
     assert!(events.iter().all(|e| e.files_done.is_none()));
     for p in [
         Phase::Planning,

@@ -12,18 +12,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use super::download::Downloader;
-use super::extract::{extract, verify_staging, SevenZip};
+use super::extract::{extract, extract_packs, verify_staging, SevenZip};
 use super::journal::{refuse_pending_journal, Paths};
 use super::lock::OperationLock;
-use super::paths::TransactionPaths;
+use super::paths::{pack_cache_exists, TransactionPaths};
 use super::plan::{self, Conflict, Inspection, Request};
 use super::preflight::Host;
 use super::preserve::walk;
 use super::transaction::{self, Context, InstalledRecordSink, RecordChange, Recovery, Steps};
 use crate::catalog::ReleaseManifest;
 use crate::contract::{
-    Boundary, ErrorCode, FaultInjector, LauncherError, OperationKind, ProductId, RelativePath,
-    WriteGuard,
+    Boundary, ErrorCode, ExpectedInventory, FaultInjector, LauncherError, OperationKind, ProductId,
+    RelativePath, WriteGuard,
 };
 use crate::state::{InstalledRelease, StateStore};
 
@@ -146,19 +146,77 @@ impl Steps for OpSteps<'_> {
             ));
         }
         let m = self.req.release;
+        let packs = &self.insp.packs;
         match b {
-            Boundary::DownloadComplete => {
+            Boundary::DownloadComplete if m.packs.is_empty() => {
                 let injector = self.env.injector;
+                let archive = m.archive.as_ref().ok_or_else(|| {
+                    LauncherError::new(ErrorCode::Internal, "the release has no archive")
+                })?;
                 self.env
                     .downloader
-                    .fetch(&m.archive, &tx, cancel, &mut |done, total| {
+                    .fetch(archive, &tx, cancel, &mut |done, total| {
                         injector.bytes(done, total)
                     })
                     .map(drop)
             }
-            Boundary::Staged => extract(self.env.seven_zip, m, &tx, cancel),
+            // Schema 4: only the planned packs, one after another, never the complete
+            // archive. Progress counts their bytes together.
+            Boundary::DownloadComplete => {
+                let injector = self.env.injector;
+                let total: u64 = packs.iter().map(|&i| m.packs[i].archive.size).sum();
+                // Bound the cache to this plan: drop packs of other releases or
+                // earlier attempts, keep the verified ones this plan reuses.
+                let keep: Vec<_> = packs
+                    .iter()
+                    .map(|&i| tx.pack(&m.packs[i].archive))
+                    .collect();
+                if pack_cache_exists(tx.packs())? {
+                    for entry in std::fs::read_dir(tx.packs())
+                        .map_err(|e| super::journal::io_error("reading", tx.packs(), e))?
+                        .flatten()
+                    {
+                        let path = entry.path();
+                        if !keep.contains(&path) {
+                            // Best effort: a leftover only costs disk, never correctness.
+                            let _ = if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                                std::fs::remove_dir_all(&path)
+                            } else {
+                                std::fs::remove_file(&path)
+                            };
+                        }
+                    }
+                }
+                if !packs.is_empty() {
+                    std::fs::create_dir_all(tx.packs())
+                        .map_err(|e| super::journal::io_error("creating", tx.packs(), e))?;
+                }
+                let mut done = 0;
+                for &i in packs {
+                    let a = &m.packs[i].archive;
+                    let dest = tx.pack(a);
+                    let mut partial = dest.clone().into_os_string();
+                    partial.push(".partial");
+                    self.env.downloader.fetch_verified(
+                        a,
+                        &dest,
+                        Path::new(&partial),
+                        cancel,
+                        &mut |n, _| injector.bytes(done + n, total),
+                    )?;
+                    done += a.size;
+                    injector.bytes(done, total);
+                }
+                Ok(())
+            }
+            Boundary::Staged if m.packs.is_empty() => extract(self.env.seven_zip, m, &tx, cancel),
+            Boundary::Staged => {
+                let clean = self.req.kind == OperationKind::CleanInstall;
+                let local = clean.then_some(paths.root.as_path());
+                extract_packs(self.env.seven_zip, m, packs, &tx, local, cancel)
+            }
             Boundary::StagedInventoryVerified => {
-                verify_staging(&tx, &m.inventory, cancel)?;
+                verify_staging(&tx, &staged_inventory(self.req, packs)?, cancel)?;
                 // Recheck preservation right before the first live mutation.
                 let fresh = plan::inspect(&*lock(self.env.state)?, self.req, &paths.root)?;
                 refuse(&fresh.conflicts)?;
@@ -210,6 +268,23 @@ impl Steps for OpSteps<'_> {
             )),
         }
     }
+}
+
+/// What staging must hold exactly: the whole inventory for schema 3 and clean
+/// install (staging becomes the live root), otherwise the members of the packs
+/// fetched plus every required empty dir. Only the planned entries move live.
+fn staged_inventory(req: &Request, packs: &[usize]) -> Result<ExpectedInventory, LauncherError> {
+    let m = req.release;
+    if m.packs.is_empty() || req.kind == OperationKind::CleanInstall {
+        return Ok(m.inventory.clone());
+    }
+    let files = packs
+        .iter()
+        .flat_map(|&i| m.packs[i].inventory.files())
+        .cloned()
+        .collect();
+    ExpectedInventory::new(files, m.inventory.empty_dirs().to_vec())
+        .map_err(|e| LauncherError::new(ErrorCode::Internal, e.to_string()))
 }
 
 /// Labelled clean-install backups beside `root`, oldest first.
@@ -294,6 +369,12 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
         insp,
     };
     transaction::run(&guard, &op_lock, tx_plan, &mut steps, &ctx)?;
+    // Committed: packs kept for a retry are no longer needed. Best effort; a failed
+    // or interrupted operation leaves them for the next attempt to reuse.
+    let packs = TransactionPaths::of(&guard).packs().to_path_buf();
+    if std::fs::symlink_metadata(&packs).is_ok_and(|m| m.is_dir()) {
+        let _ = std::fs::remove_dir_all(&packs);
+    }
     let root = guard.root().to_path_buf();
     let remaining = if req.kind == Uninstall {
         // A product folder deleted by hand has nothing left to report.

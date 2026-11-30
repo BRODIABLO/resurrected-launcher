@@ -1,8 +1,10 @@
-//! Release manifest, schema 3 (`docs/specs/release-manifest.md`).
+//! Release manifest, schema 3 (`docs/specs/release-manifest.md`) and schema 4 with
+//! content-addressed packs (`docs/specs/release-packs.md`).
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::contract::{ExpectedFile, ExpectedInventory, ProductId, RelativePath, Sha256Digest};
 
@@ -50,13 +52,49 @@ pub enum Ownership {
     Unknown,
 }
 
-/// The complete product archive. Repair and update download all of it.
+/// A downloadable 7z: the complete product archive, or one pack of a schema-4 release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Archive {
     pub url: String,
     pub format: ArchiveFormat,
     pub size: u64,
     pub sha256: Sha256Digest,
+}
+
+/// Every archive in a schema-4 manifest is below GitHub's 2 GiB per-asset limit.
+const MAX_ARCHIVE_SIZE: u64 = 1 << 31;
+
+/// Header line of the bytes a pack's content identity hashes.
+const PACK_IDENTITY_HEADER: &str = "d2r-pack-content-v1\n";
+
+/// One pack of a schema-4 release: a 7z holding exactly `inventory` (paths relative
+/// to `install_root`, under the archive's one top-level folder; no empty dirs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pack {
+    /// Informational group name.
+    pub name: String,
+    /// Lowercase hex SHA-256 identity of the members' paths, sizes and hashes.
+    pub content_id: String,
+    pub archive: Archive,
+    /// The pack's member files, each in exactly one pack.
+    pub inventory: ExpectedInventory,
+}
+
+/// The content identity of `files` (`docs/specs/release-packs.md`): SHA-256 of the
+/// header and one `path TAB size TAB sha256 LF` line per file, sorted by UTF-8 bytes.
+pub fn pack_content_id(files: &[ExpectedFile]) -> String {
+    let mut sorted: Vec<&ExpectedFile> = files.iter().collect();
+    sorted.sort_by(|a, b| a.path.as_str().as_bytes().cmp(b.path.as_str().as_bytes()));
+    let mut hasher = Sha256::new();
+    hasher.update(PACK_IDENTITY_HEADER);
+    for f in sorted {
+        hasher.update(format!("{}\t{}\t{}\n", f.path.as_str(), f.size, f.sha256));
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// A game build this release was verified with. `size` and `sha256` describe one
@@ -145,7 +183,11 @@ pub struct ReleaseManifest {
     pub min_launcher_version: String,
     /// `mods/<folder>`, relative to the D2R installation root.
     pub install_root: RelativePath,
-    pub archive: Archive,
+    /// The complete archive: always in schema 3, optional in schema 4, where it is for
+    /// manual installs only and the launcher never downloads it.
+    pub archive: Option<Archive>,
+    /// Schema 4: every file of `inventory` in exactly one pack. Empty in schema 3.
+    pub packs: Vec<Pack>,
     /// Paths relative to `install_root`.
     pub inventory: ExpectedInventory,
     shipped_defaults: Vec<RelativePath>,
@@ -158,7 +200,8 @@ pub struct ReleaseManifest {
 impl ReleaseManifest {
     /// Parses and validates manifest bytes for this launcher version.
     pub fn parse(bytes: &[u8]) -> Result<Self, CatalogError> {
-        check::parse::<RawManifest>(bytes)?.validate(env!("CARGO_PKG_VERSION"))
+        check::parse::<RawManifest>(bytes, super::MANIFEST_SCHEMA_VERSIONS)?
+            .validate(env!("CARGO_PKG_VERSION"))
     }
 
     /// The mod folder name the game is launched with (`-mod <folder>`).
@@ -268,6 +311,46 @@ impl ReleaseManifest {
             .collect()
     }
 
+    /// [`Self::archive_mismatches`] for pack `index`: exactly its members under the
+    /// top folder, no empty dirs. `None` when there is no such pack.
+    pub fn pack_mismatches(
+        &self,
+        index: usize,
+        entries: &[(&str, Option<u64>)],
+    ) -> Option<Vec<String>> {
+        let pack = self.packs.get(index)?;
+        Some(
+            pack.inventory
+                .listing_mismatches(self.mod_folder(), entries)
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        )
+    }
+
+    /// `validate-release`: each pack is checked from its file (`given`, pack indices)
+    /// or declared reused (`reused`, content IDs already verified on the host),
+    /// never both. One problem per pack that is neither, per reused ID that is not
+    /// a pack of this release, and per pack that is both.
+    pub fn pack_coverage(&self, given: &[usize], reused: &[&str]) -> Vec<String> {
+        let mut out = Vec::new();
+        for id in reused {
+            if !self.packs.iter().any(|p| p.content_id == *id) {
+                out.push(format!("--reused {id} is not a pack of this release"));
+            }
+        }
+        for (i, p) in self.packs.iter().enumerate() {
+            let (file, reuse) = (given.contains(&i), reused.contains(&p.content_id.as_str()));
+            let what = format!("packs[{i}] ({}): pack-{}.7z", p.name, p.content_id);
+            if file && reuse {
+                out.push(format!("{what} is both given and declared --reused"));
+            } else if !file && !reuse {
+                out.push(format!("{what} was neither given nor declared --reused"));
+            }
+        }
+        out
+    }
+
     /// Immutability: a release ID seen before must have exactly the same metadata.
     pub fn check_unchanged(&self, cached: &ReleaseManifest) -> Result<(), CatalogError> {
         if self.release_id == cached.release_id && self != cached {
@@ -285,7 +368,7 @@ impl ReleaseManifest {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawManifest {
-    #[allow(dead_code)] // checked by check::parse before this struct is built
+    /// 3 or 4, checked by check::parse before this struct is built.
     schema_version: u32,
     product_id: String,
     release_id: String,
@@ -298,7 +381,13 @@ struct RawManifest {
     release_notes_header_image: Option<String>,
     min_launcher_version: String,
     install_root: String,
-    archive: RawArchive,
+    /// Required in schema 3, optional (or null) in schema 4.
+    #[serde(default)]
+    archive: Option<RawArchive>,
+    /// Schema 4 only. Outer `Some` when the key is present, even as `null`, so
+    /// schema 3 can reject the key itself.
+    #[serde(default, deserialize_with = "present")]
+    packs: Option<Option<Vec<RawPack>>>,
     files: Vec<RawFile>,
     empty_dirs: Vec<String>,
     compatibility: RawCompatibility,
@@ -318,6 +407,14 @@ struct RawArchive {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawPack {
+    name: String,
+    content_id: Option<String>,
+    archive: RawArchive,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawFile {
     path: String,
     size: Option<u64>,
@@ -326,6 +423,19 @@ struct RawFile {
     /// Optional: hashes earlier releases shipped for this `shipped_default`.
     #[serde(default)]
     previous_default_sha256: Option<Vec<Option<String>>>,
+    /// Schema 4 only: index of the file's pack in `packs`. Outer `Some` when the
+    /// key is present, even as `null`.
+    #[serde(default, deserialize_with = "present")]
+    pack: Option<Option<u64>>,
+}
+
+/// Marks an optional key as present even when its value is `null`.
+fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -389,6 +499,102 @@ fn invalid(field: impl Into<String>, reason: &'static str) -> CatalogError {
     }
 }
 
+/// An archive object whose `file_count`/`total_size` must equal `files`.
+fn archive(field: &str, raw: RawArchive, files: &[ExpectedFile]) -> Result<Archive, CatalogError> {
+    let inconsistent = |which: &str| CatalogError::ArchiveInconsistent {
+        field: format!("{field}.{which}"),
+    };
+    if raw.file_count != files.len() as u64 {
+        return Err(inconsistent("file_count"));
+    }
+    // checked: a wrapping sum would let a crafted total_size pass.
+    let sum = files
+        .iter()
+        .try_fold(0u64, |acc, f| acc.checked_add(f.size));
+    if sum != Some(raw.total_size) {
+        return Err(inconsistent("total_size"));
+    }
+    Ok(Archive {
+        url: check::https(&format!("{field}.url"), raw.url)?,
+        format: raw.format,
+        size: check::size(&format!("{field}.size"), raw.size)?,
+        sha256: check::digest(&format!("{field}.sha256"), raw.sha256)?,
+    })
+}
+
+/// Schema 4: an archive below [`MAX_ARCHIVE_SIZE`].
+fn below_limit(field: &str, a: Archive) -> Result<Archive, CatalogError> {
+    if a.size >= MAX_ARCHIVE_SIZE {
+        return Err(invalid(format!("{field}.size"), "must be below 2 GiB"));
+    }
+    Ok(a)
+}
+
+/// Schema 4's `packs`, with `of[i]` the pack of `files[i]`.
+fn packs(
+    raw: Option<Vec<RawPack>>,
+    files: &[ExpectedFile],
+    of: &[Option<u64>],
+) -> Result<Vec<Pack>, CatalogError> {
+    let raw = raw.ok_or_else(|| CatalogError::Malformed("missing field `packs`".to_owned()))?;
+    if raw.is_empty() {
+        return Err(invalid("packs", "must not be empty"));
+    }
+    let mut members: Vec<Vec<ExpectedFile>> = vec![Vec::new(); raw.len()];
+    for (i, (f, p)) in files.iter().zip(of).enumerate() {
+        let p =
+            p.ok_or_else(|| CatalogError::Malformed(format!("files[{i}]: missing field `pack`")))?;
+        let slot = usize::try_from(p)
+            .ok()
+            .and_then(|p| members.get_mut(p))
+            .ok_or_else(|| invalid(format!("files[{i}].pack"), "must be the index of a pack"))?;
+        slot.push(f.clone());
+    }
+    let mut out: Vec<Pack> = Vec::with_capacity(raw.len());
+    for (i, (p, members)) in raw.into_iter().zip(members).enumerate() {
+        let field = format!("packs[{i}]");
+        let name = check::ident(&format!("{field}.name"), p.name)?;
+        if out.iter().any(|o| o.name == name) {
+            return Err(invalid(format!("{field}.name"), "duplicate pack name"));
+        }
+        if members.is_empty() {
+            return Err(invalid(field, "must hold at least one file"));
+        }
+        let content_id = p
+            .content_id
+            .filter(|c| !c.bytes().all(|b| b == b'0'))
+            .ok_or_else(|| CatalogError::PlaceholderVerification {
+                field: format!("{field}.content_id"),
+            })?;
+        let a = below_limit(
+            &format!("{field}.archive"),
+            archive(&format!("{field}.archive"), p.archive, &members)?,
+        )?;
+        // Compared as a string: uppercase or any other spelling is a mismatch.
+        if content_id != pack_content_id(&members) {
+            return Err(CatalogError::ArchiveInconsistent {
+                field: format!("{field}.content_id"),
+            });
+        }
+        let asset = format!("/pack-{content_id}.7z");
+        if a.url.contains(['?', '#']) || !a.url.ends_with(&asset) {
+            return Err(invalid(
+                format!("{field}.archive.url"),
+                "must end with /pack-<content_id>.7z, with no query or fragment",
+            ));
+        }
+        out.push(Pack {
+            name,
+            content_id,
+            archive: a,
+            // A subset of a valid inventory is valid.
+            inventory: ExpectedInventory::new(members, Vec::new())
+                .map_err(CatalogError::Inventory)?,
+        });
+    }
+    Ok(out)
+}
+
 /// `https` (the catalog's rule) on one of [`HEADER_IMAGE_HOSTS`].
 fn header_image(field: &str, url: String) -> Result<String, CatalogError> {
     let (url, host) = check::https_host(field, url)?;
@@ -425,9 +631,20 @@ impl RawManifest {
         if self.files.is_empty() {
             return Err(invalid("files", "must not be empty"));
         }
+        let schema4 = self.schema_version == 4;
+        if !schema4 && self.packs.is_some() {
+            return Err(CatalogError::Malformed("unknown field `packs`".to_owned()));
+        }
         let mut shipped_defaults = Vec::new();
         let mut previous_defaults = BTreeMap::new();
+        let mut pack_of = Vec::with_capacity(self.files.len());
         let files = each("files", self.files, |field, f| {
+            if !schema4 && f.pack.is_some() {
+                return Err(CatalogError::Malformed(format!(
+                    "{field}: unknown field `pack`"
+                )));
+            }
+            pack_of.push(f.pack.flatten());
             let file = ExpectedFile {
                 path: check::path(&format!("{field}.path"), f.path)?,
                 size: f
@@ -473,26 +690,18 @@ impl RawManifest {
             ExpectedInventory::new(files, empty_dirs).map_err(CatalogError::Inventory)?;
         let files = inventory.files();
 
-        let raw = self.archive;
-        if raw.file_count != files.len() as u64 {
-            return Err(CatalogError::ArchiveInconsistent {
-                field: "archive.file_count".to_owned(),
-            });
-        }
-        // checked: a wrapping sum would let a crafted total_size pass.
-        let sum = files
-            .iter()
-            .try_fold(0u64, |acc, f| acc.checked_add(f.size));
-        if sum != Some(raw.total_size) {
-            return Err(CatalogError::ArchiveInconsistent {
-                field: "archive.total_size".to_owned(),
-            });
-        }
-        let archive = Archive {
-            url: check::https("archive.url", raw.url)?,
-            format: raw.format,
-            size: check::size("archive.size", raw.size)?,
-            sha256: check::digest("archive.sha256", raw.sha256)?,
+        let (archive, packs) = if schema4 {
+            let packs = packs(self.packs.flatten(), files, &pack_of)?;
+            let complete = self
+                .archive
+                .map(|raw| below_limit("archive", archive("archive", raw, files)?))
+                .transpose()?;
+            (complete, packs)
+        } else {
+            let raw = self
+                .archive
+                .ok_or_else(|| CatalogError::Malformed("missing field `archive`".to_owned()))?;
+            (Some(archive("archive", raw, files)?), Vec::new())
         };
 
         let setting = |field: &str, s: RawSetting| -> Result<Setting, CatalogError> {
@@ -646,6 +855,7 @@ impl RawManifest {
             min_launcher_version: self.min_launcher_version,
             install_root,
             archive,
+            packs,
             inventory,
             shipped_defaults,
             previous_defaults,

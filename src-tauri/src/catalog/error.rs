@@ -5,7 +5,11 @@ use std::fmt;
 
 use crate::contract::{ErrorCode, InventoryError, LauncherError, PathError, ProductId};
 
-use super::SCHEMA_VERSION;
+use super::FEED_SCHEMA_VERSION;
+
+/// Every unsupported schema above the oldest one this launcher reads is newer than
+/// it supports: the feed reads only that one, manifests also read later ones.
+const OLDEST: u64 = FEED_SCHEMA_VERSION as u64;
 
 /// Why a feed or release manifest was rejected. Every variant fails closed: the
 /// metadata is not used and nothing is installed or marked ready from it.
@@ -13,7 +17,7 @@ use super::SCHEMA_VERSION;
 pub enum CatalogError {
     /// Not JSON, wrong types, a missing non-verification field or an unknown field.
     Malformed(String),
-    /// `schema_version` is not [`SCHEMA_VERSION`].
+    /// `schema_version` is not one this launcher reads (see [`super::MANIFEST_SCHEMA_VERSIONS`]).
     UnsupportedSchema { found: u64 },
     /// `min_launcher_version` is newer than this launcher.
     LauncherTooOld { required: String },
@@ -44,14 +48,14 @@ impl fmt::Display for CatalogError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Malformed(m) => write!(f, "malformed release metadata: {m}"),
-            Self::UnsupportedSchema { found } if *found > u64::from(SCHEMA_VERSION) => write!(
+            Self::UnsupportedSchema { found } if *found > OLDEST => write!(
                 f,
-                "release metadata schema {found} is newer than this launcher supports \
-                 ({SCHEMA_VERSION}); a launcher update is required"
+                "release metadata schema {found} is newer than this launcher supports; \
+                 a launcher update is required"
             ),
             Self::UnsupportedSchema { found } => write!(
                 f,
-                "release metadata schema {found} is no longer supported (expected {SCHEMA_VERSION})"
+                "release metadata schema {found} is no longer supported (expected {OLDEST} or newer)"
             ),
             Self::LauncherTooOld { required } => write!(
                 f,
@@ -89,7 +93,7 @@ impl std::error::Error for CatalogError {}
 impl From<CatalogError> for LauncherError {
     fn from(e: CatalogError) -> Self {
         let code = match &e {
-            CatalogError::UnsupportedSchema { found } if *found > u64::from(SCHEMA_VERSION) => {
+            CatalogError::UnsupportedSchema { found } if *found > OLDEST => {
                 ErrorCode::LauncherUpdateRequired
             }
             CatalogError::LauncherTooOld { .. } => ErrorCode::LauncherUpdateRequired,

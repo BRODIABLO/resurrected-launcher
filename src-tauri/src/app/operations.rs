@@ -586,6 +586,9 @@ pub struct InspectionView {
     /// release: the player must acknowledge before the update starts (#213).
     pub breaks_saves: bool,
     pub space_needed: u64,
+    /// Bytes this operation downloads: the complete archive (schema 3) or only the
+    /// packs it needs (schema 4, #295).
+    pub download_bytes: u64,
     pub token: String,
 }
 
@@ -606,6 +609,7 @@ impl InspectionView {
             save_breaking_notice: insp.save_breaking_notice,
             breaks_saves: insp.breaks_saves,
             space_needed: insp.plan.space.total(),
+            download_bytes: insp.plan.space.download,
             token,
         }
     }

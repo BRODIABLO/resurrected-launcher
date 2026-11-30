@@ -8,7 +8,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::contract::{RelativePath, WriteGuard};
+use crate::catalog::Archive;
+use crate::contract::{ErrorCode, LauncherError, RelativePath, WriteGuard};
 
 /// The transaction's sibling paths of one guarded product root.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +19,7 @@ pub struct TransactionPaths {
     clean_install_backup: PathBuf,
     archive: PathBuf,
     download_partial: PathBuf,
+    packs: PathBuf,
 }
 
 impl TransactionPaths {
@@ -38,6 +40,7 @@ impl TransactionPaths {
             // Same name as the journal's archive path, so `CleanedUp` removes it.
             archive: sibling(".resurrected-archive"),
             download_partial: sibling(".resurrected-download.partial"),
+            packs: pack_cache(root),
         }
     }
 
@@ -64,6 +67,62 @@ impl TransactionPaths {
     /// An archive still being downloaded. Never trusted; a retry restarts it.
     pub fn download_partial(&self) -> &Path {
         &self.download_partial
+    }
+
+    /// Schema 4: verified pack archives, kept across a failed or interrupted
+    /// operation (outside the journal) so a retry downloads only the packs it lacks,
+    /// and removed after the next committed operation. Also holds `unpack/`, where
+    /// one pack at a time is extracted before it is merged into staging.
+    pub fn packs(&self) -> &Path {
+        &self.packs
+    }
+
+    /// Where pack `archive` is kept in [`Self::packs`], named by its SHA-256.
+    pub fn pack(&self, archive: &Archive) -> PathBuf {
+        cached_pack(&self.packs, archive)
+    }
+}
+
+/// [`TransactionPaths::packs`] of the product root `root`, for inspection, which
+/// has no guard yet.
+pub fn pack_cache(root: &Path) -> PathBuf {
+    let mut name: OsString = root.file_name().unwrap_or_default().to_owned();
+    name.push(".resurrected-packs");
+    root.with_file_name(name)
+}
+
+/// `archive`'s file in the pack cache `cache`.
+pub fn cached_pack(cache: &Path, archive: &Archive) -> PathBuf {
+    cache.join(format!("{}.7z", archive.sha256))
+}
+
+/// A Windows symlink, junction or other reparse point (or a Unix symlink). Same
+/// rule as the write guard's, which is pinned by the slice 3 gate (#61).
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
+/// Whether the pack cache `cache` exists as a real folder. A link, junction or
+/// file there is refused: the launcher never writes through it.
+pub fn pack_cache_exists(cache: &Path) -> Result<bool, LauncherError> {
+    match std::fs::symlink_metadata(cache) {
+        Err(_) => Ok(false),
+        Ok(meta) if meta.is_dir() && !is_link(&meta) => Ok(true),
+        Ok(_) => Err(LauncherError::new(
+            ErrorCode::ProductRootNotDisposable,
+            format!(
+                "{} is a link or not a folder; remove it and try again",
+                cache.display()
+            ),
+        )),
     }
 }
 
@@ -93,6 +152,7 @@ mod tests {
             paths.clean_install_backup(),
             paths.archive(),
             paths.download_partial(),
+            paths.packs(),
         ] {
             assert_eq!(p.parent(), guard.root().parent());
             assert_ne!(p, guard.root());

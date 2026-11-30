@@ -201,6 +201,8 @@ export interface Inspection {
    *  target save format). Acknowledge before starting (issue 213). */
   breaks_saves: boolean;
   space_needed: number;
+  /** Bytes the operation downloads: only the packs it needs for a pack release (issue 295). */
+  download_bytes: number;
   token: string;
 }
 
