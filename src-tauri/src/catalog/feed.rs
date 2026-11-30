@@ -7,9 +7,13 @@ use crate::contract::{ProductId, Sha256Digest};
 use super::check::{self, each};
 use super::{CatalogError, ReleaseManifest};
 
-/// Largest release manifest the launcher downloads. The feed is mutable, so its
-/// `manifest_size` is capped before anything is fetched.
-pub const MAX_MANIFEST_SIZE: u64 = 8 * 1024 * 1024;
+/// Largest release manifest the launcher downloads (a schema-4 one). The feed is
+/// mutable, so its `manifest_size` is capped before anything is fetched.
+pub const MAX_MANIFEST_SIZE: u64 = 64 * 1024 * 1024;
+
+/// Largest schema-3 manifest. The schema is known only after the download, so
+/// [`ReleaseManifest::parse`] applies it to the bytes.
+pub const MAX_SCHEMA3_MANIFEST_SIZE: u64 = 8 * 1024 * 1024;
 
 /// Where a manifest is and what its bytes must be. Download verifies the bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +147,7 @@ impl RawFeed {
                     if manifest_size > MAX_MANIFEST_SIZE {
                         return Err(CatalogError::InvalidField {
                             field: size_field,
-                            reason: "larger than the 8 MiB manifest limit",
+                            reason: "larger than the 64 MiB manifest limit",
                         });
                     }
                     Availability::Available(ReleasePointer {

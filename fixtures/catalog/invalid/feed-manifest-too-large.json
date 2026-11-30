@@ -7,7 +7,7 @@
       "recommended": {
         "release_id": "pd2r-0.4.0-alpha.1",
         "manifest_url": "https://github.com/synpoox/pd2-resurrected/releases/download/v0.4.0-alpha.1/release-manifest.json",
-        "manifest_size": 8388609,
+        "manifest_size": 67108865,
         "manifest_sha256": "05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f"
       }
     },

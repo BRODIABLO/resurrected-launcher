@@ -295,6 +295,25 @@ fn a_product_whose_manifest_needs_a_newer_launcher_carries_launcher_update_requi
     assert_eq!(rig.cached(&identity(&too_new)), None);
 }
 
+#[test]
+fn a_manifest_above_8_mib_is_cached_for_schema_4_and_refused_for_schema_3() {
+    // Trailing whitespace keeps the JSON valid at any size.
+    let padded = |r: FixtureRelease| {
+        let mut r = r;
+        r.manifest_json.resize(8 * 1024 * 1024 + 1, b' ');
+        r
+    };
+    let mut rig = Rig::new();
+    let (packs, forever) = (padded(pack_release(PACK_1)), padded(release(FOREVER_1)));
+    rig.publish(support::feed(&[&packs, &forever]), &[&packs, &forever]);
+    let (_, failures) = refresh_keeping_failures(&mut rig);
+    assert_eq!(rig.cached(&identity(&packs)), Some(packs.manifest_json));
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].0, forever.manifest.product_id);
+    assert_eq!(failures[0].1.code, ErrorCode::MetadataInvalid);
+    assert_eq!(rig.cached(&identity(&forever)), None);
+}
+
 /// The refresh succeeds and the one product manifest failed with this code.
 fn product_failure(rig: &mut Rig) -> ErrorCode {
     let (_, failures) = refresh_keeping_failures(rig);

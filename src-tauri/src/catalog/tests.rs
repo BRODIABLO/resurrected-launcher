@@ -275,7 +275,7 @@ fn feed_rejections() -> Vec<(&'static str, CatalogError)> {
             "manifest-too-large",
             invalid(
                 "products[0].recommended.manifest_size",
-                "larger than the 8 MiB manifest limit",
+                "larger than the 64 MiB manifest limit",
             ),
         ),
         (
