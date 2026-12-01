@@ -61,6 +61,8 @@ impl Rig {
     fn new() -> Self {
         let server = FixtureServer::start();
         let state_dir = tempfile::tempdir().unwrap();
+        // Files written by the test are recorded at once, not after the racy window.
+        download::record_fresh_files_in_this_thread(true);
         Self {
             game: DisposableGame::new(),
             downloader: Downloader::with_tls(server.tls_config()),
@@ -1079,7 +1081,10 @@ fn rollback_and_crash_recovery_leave_no_stale_record() {
                 boundary: Boundary::StagedMovedToLive,
                 point: FaultPoint::AfterEntry(0),
             };
+            let record = fs::read(record_path(&rig, &root)).unwrap();
             assert!(rig.run_with(&fault, &update).0.is_err());
+            // Even a record that outlived the crash is dropped by recovery.
+            fs::write(record_path(&rig, &root), record).unwrap();
             let recovered = ops::recover(&rig.env(&NoFaults), rig.game.d2r(), &m2).unwrap();
             assert_eq!(recovered, Recovery::RolledBack);
         } else {
@@ -1128,4 +1133,66 @@ fn uninstall_drops_the_record() {
         .0
         .unwrap();
     assert!(!record_path(&rig, &root).exists());
+}
+
+/// #300 review: an inspection that can write no record (a manual install, before
+/// Adopt) takes no operation lock while it hashes, so the player's Adopt click works.
+#[test]
+fn adopt_runs_while_its_own_inspection_hashes_a_manual_install() {
+    let rig = Rig::new();
+    let (r1, m1) = rig.legacy(PD2R_1);
+    let root = rig.game.installed(&r1);
+    let mut lock = root.clone().into_os_string();
+    lock.push(".resurrected-lock");
+    fs::write(lock, b"").unwrap();
+    let adopt = rig.request(Adopt, &r1, &m1, None);
+    let (reading, read) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let (reading, wait) = (Mutex::new(reading), Mutex::new(wait));
+    let first = AtomicBool::new(true);
+    let hook: Arc<dyn Fn(&Path) + Send + Sync> = Arc::new(move |_: &Path| {
+        if first.swap(false, Ordering::SeqCst) {
+            reading.lock().unwrap().send(()).unwrap();
+            wait.lock().unwrap().recv().unwrap();
+        }
+    });
+    std::thread::scope(|s| {
+        let inspecting = s.spawn(|| {
+            download::on_hash_in_this_thread(Some(hook));
+            let result = ops::inspect(&rig.env(&NoFaults), &adopt);
+            download::on_hash_in_this_thread(None);
+            result
+        });
+        read.recv().unwrap();
+        let ran = rig.run(&adopt).0;
+        go.send(()).unwrap();
+        assert!(ran.is_ok(), "{ran:?}");
+        inspecting.join().unwrap().unwrap();
+    });
+    assert_eq!(rig.installed_release().as_deref(), Some(PD2R_1));
+}
+
+/// #300 review: a player file hard-linked from outside the root and grown through
+/// the other name keeps a stale size in its directory entry on NTFS; the plan
+/// reads the real size, so the update succeeds.
+#[test]
+fn a_hard_linked_player_file_grown_elsewhere_does_not_fail_the_update() {
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    let root = rig.root(&r2);
+    let outside = tempfile::tempdir_in(rig.game.d2r()).unwrap();
+    let shared = outside.path().join("shared-plugin.txt");
+    fs::write(&shared, b"abc").unwrap();
+    fs::hard_link(&shared, root.join("shared-plugin.txt")).unwrap();
+    use std::io::Write as _;
+    let mut f = fs::OpenOptions::new().append(true).open(&shared).unwrap();
+    f.write_all(b" grown through the other name").unwrap();
+    drop(f);
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    rig.run(&update).0.unwrap();
+    assert_eq!(
+        fs::read(root.join("shared-plugin.txt")).unwrap(),
+        b"abc grown through the other name"
+    );
 }

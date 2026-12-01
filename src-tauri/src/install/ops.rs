@@ -100,9 +100,15 @@ pub fn inspect(env: &Env, req: &Request) -> Result<Inspection, LauncherError> {
         return plan::inspect(env.state, req, &root, trusted);
     }
     // Held while files are read, so no operation moves one before the record is
-    // written. Taken only here: an inspection with a record never blocks an operation.
-    let held = WriteGuard::check(&root)
-        .ok()
+    // written. Taken only when a record could be written: an inspection with a
+    // record, or one for an install with no verified release here (Install,
+    // Adopt), never blocks the player's click.
+    let can_remember = lock(env.state)?
+        .installed_release(&req.release.product_id)
+        .is_some_and(|r| r.verified && r.is_at(req.d2r));
+    let held = can_remember
+        .then(|| WriteGuard::check(&root).ok())
+        .flatten()
         .and_then(|g| OperationLock::try_existing(&g).map(|l| (g, l)));
     let insp = plan::inspect(env.state, req, &root, Stamps::new())?;
     if let Some((guard, _lock)) = held {
@@ -466,7 +472,10 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
     let remaining = if req.kind == Uninstall {
         // A product folder deleted by hand has nothing left to report.
         if std::fs::symlink_metadata(&root).is_ok() {
-            walk(&root)?.into_iter().map(|(rel, _)| rel).collect()
+            walk(&root, &|_| false)?
+                .into_iter()
+                .map(|(rel, _)| rel)
+                .collect()
         } else {
             Vec::new()
         }
@@ -505,5 +514,12 @@ pub fn recover(
         host: env.host,
         sink: &sink,
     };
-    transaction::recover(&plan::product_root(d2r, manifest), &ctx)
+    let root = plan::product_root(d2r, manifest);
+    let recovery = transaction::recover(&root, &ctx)?;
+    if recovery != Recovery::Nothing {
+        // Already dropped before files moved; dropped again so no record outlives
+        // an interrupted operation, whatever dropped it (#300).
+        record::drop_record(&lock(env.state)?.file_record_path(&root))?;
+    }
+    Ok(recovery)
 }

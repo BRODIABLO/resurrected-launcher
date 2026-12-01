@@ -5,7 +5,7 @@
 //! An incomplete download restarts from zero; a complete archive found on disk is
 //! reused only after it is re-verified. Resume of partial downloads is deferred.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -98,6 +98,20 @@ pub type HashHook = Arc<dyn Fn(&Path) + Send + Sync>;
 
 thread_local! {
     static HASH_HOOK: RefCell<Option<HashHook>> = const { RefCell::new(None) };
+    static RECORD_FRESH: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Test switch: on this thread, a file modified just before it was hashed is
+/// still recorded in the installed-file record (#300), so tests need not wait out
+/// the racy-time window on files they just wrote.
+#[doc(hidden)]
+pub fn record_fresh_files_in_this_thread(on: bool) {
+    RECORD_FRESH.with(|r| r.set(on));
+}
+
+/// Whether [`record_fresh_files_in_this_thread`] is on for this thread.
+pub(crate) fn record_fresh() -> bool {
+    RECORD_FRESH.with(Cell::get)
 }
 
 /// Test hook: `hook` runs before each file [`hash_file`] reads on this thread, and

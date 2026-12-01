@@ -506,7 +506,8 @@ pub(crate) fn inspect(
     // Unknown files (saves, plugins, anything unlisted) must still be there after.
     // Clean install leaves them only in the labelled backup, and says so.
     if std::fs::symlink_metadata(root).is_ok() {
-        for (rel, size) in preserve::walk(root)? {
+        let unknown = |rel: &str| !known.contains(&fold(rel));
+        for (rel, size) in preserve::walk(root, &unknown)? {
             if known.contains(&fold(&rel)) {
                 continue;
             }

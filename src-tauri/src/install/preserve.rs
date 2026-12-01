@@ -19,7 +19,7 @@ use std::sync::mpsc;
 
 use super::download::{hash_file, hash_hook, on_hash_in_this_thread};
 use super::journal::{io_error, real_dir};
-use super::record::{stamp, Stamp, Stamps};
+use super::record::{now_ns, settled, stamp, Stamp, Stamps};
 
 use crate::catalog::{Ownership, ReleaseManifest, Setting};
 use crate::contract::{ExpectedFile, LauncherError};
@@ -47,6 +47,9 @@ pub(crate) struct Files {
     /// Stamps [`Self::prefetch`] just read, taken once by [`Self::on_disk`] so a
     /// file is not stat'ed twice in a row.
     stat: BTreeMap<String, Stamp>,
+    /// Hashed by [`Self::prefetch`] but modified too recently to record (racy
+    /// time): used by this check only, never written to `seen`.
+    fresh: Stamps,
 }
 
 impl Files {
@@ -95,21 +98,27 @@ impl Files {
                 scope.spawn(move || {
                     on_hash_in_this_thread(hook);
                     while let Some((p, key, s)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let started = now_ns();
                         let d = hash_file(p, cancel).ok();
                         let after = fs::symlink_metadata(p).ok().and_then(|m| stamp(&m));
                         let d = d.filter(|d| after == Some(*s) && d.0 == s.0);
-                        if tx.send((key.clone(), *s, d)).is_err() {
+                        if tx.send((key.clone(), *s, d, started)).is_err() {
                             break;
                         }
                     }
                 });
             }
             drop(tx);
-            for (key, s, d) in rx {
+            for (key, s, d, started) in rx {
                 done += 1;
                 progress(done);
                 if let Some(d) = d {
-                    self.trusted.insert(key, (s, d.1));
+                    let to = if settled(s, started) {
+                        &mut self.trusted
+                    } else {
+                        &mut self.fresh
+                    };
+                    to.insert(key, (s, d.1));
                 }
             }
         });
@@ -118,7 +127,8 @@ impl Files {
     /// The trusted digest of `path` (release path `rel`), if its stamp matches.
     pub(crate) fn cached(&self, path: &Path, rel: &str) -> Option<Digest> {
         let s = fs::symlink_metadata(path).ok().and_then(|m| stamp(&m))?;
-        let (known, h) = self.trusted.get(&rel.to_uppercase())?;
+        let key = rel.to_uppercase();
+        let (known, h) = self.trusted.get(&key).or_else(|| self.fresh.get(&key))?;
         (*known == s).then_some((s.0, *h))
     }
 
@@ -141,10 +151,25 @@ impl Files {
                 return Ok(OnDisk::File((s.0, h)));
             }
         }
-        let d = hash_file(path, &AtomicBool::new(false))?;
-        // Remembered only if the file did not change while it was read.
+        if let (Some(s), Some((known, h))) = (before, self.fresh.get(&key)) {
+            if s == *known {
+                return Ok(OnDisk::File((s.0, *h)));
+            }
+        }
+        let started = now_ns();
+        let gone =
+            || fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+        let d = match hash_file(path, &AtomicBool::new(false)) {
+            Ok(d) => d,
+            // Deleted since it was stat'ed: absent, as before the stat was shared.
+            Err(_) if gone() => return Ok(OnDisk::Absent),
+            Err(e) => return Err(e),
+        };
+        // Remembered only if the file did not change while it was read, and was
+        // not modified just before (racy time).
         let after = fs::symlink_metadata(path).ok().and_then(|m| stamp(&m));
-        if let Some(s) = before.filter(|s| after == Some(*s) && s.0 == d.0) {
+        let ok = |s: &Stamp| after == Some(*s) && s.0 == d.0 && settled(*s, started);
+        if let Some(s) = before.filter(ok) {
             self.seen.insert(key, (s, d.1));
         }
         Ok(OnDisk::File(d))
@@ -250,9 +275,18 @@ pub(crate) fn mandatory_settings(m: &ReleaseManifest) -> impl Iterator<Item = &S
 }
 
 /// Every regular file under `dir` as (`/`-separated relative path, size). Links,
-/// junctions and other reparse points are not followed or listed.
-pub(crate) fn walk(dir: &Path) -> Result<Vec<(String, u64)>, LauncherError> {
-    fn go(dir: &Path, prefix: &str, out: &mut Vec<(String, u64)>) -> Result<(), LauncherError> {
+/// junctions and other reparse points are not followed or listed. Only a file
+/// `sized` accepts is stat'ed for its size; the others list size 0 (#300).
+pub(crate) fn walk(
+    dir: &Path,
+    sized: &dyn Fn(&str) -> bool,
+) -> Result<Vec<(String, u64)>, LauncherError> {
+    fn go(
+        dir: &Path,
+        prefix: &str,
+        sized: &dyn Fn(&str) -> bool,
+        out: &mut Vec<(String, u64)>,
+    ) -> Result<(), LauncherError> {
         for entry in fs::read_dir(dir).map_err(|e| io_error("reading", dir, e))? {
             let entry = entry.map_err(|e| io_error("reading", dir, e))?;
             let Ok(name) = entry.file_name().into_string() else {
@@ -264,21 +298,26 @@ pub(crate) fn walk(dir: &Path) -> Result<Vec<(String, u64)>, LauncherError> {
                 format!("{prefix}/{name}")
             };
             let path = entry.path();
-            // Does not follow links, like `symlink_metadata`; free on Windows (#300).
-            let meta = entry
-                .metadata()
-                .map_err(|e| io_error("reading", &path, e))?;
-
+            let reading = |e| io_error("reading", &path, e);
+            // Directory-entry data (no link followed) decides file or directory; a
+            // size comes from a real stat, as NTFS can leave the entry's size stale
+            // (a hard link written through another name).
+            let meta = entry.metadata().map_err(reading)?;
             if real_dir(&meta) {
-                go(&path, &rel, out)?;
+                go(&path, &rel, sized, out)?;
             } else if meta.is_file() {
-                out.push((rel, meta.len()));
+                let size = if sized(&rel) {
+                    fs::symlink_metadata(&path).map_err(reading)?.len()
+                } else {
+                    0
+                };
+                out.push((rel, size));
             }
         }
         Ok(())
     }
     let mut out = Vec::new();
-    go(dir, "", &mut out)?;
+    go(dir, "", sized, &mut out)?;
     out.sort();
     Ok(out)
 }
@@ -292,6 +331,59 @@ pub(crate) fn at(base: &Path, rel: &str) -> PathBuf {
 mod tests {
     use super::*;
     use crate::contract::{RelativePath, Sha256Digest};
+
+    /// #300 review: git's racy-time rule. A file modified within the window
+    /// before its hash is read but not recorded; once settled, it is.
+    #[test]
+    fn a_file_modified_just_before_its_hash_is_not_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<_> = ["a", "b"]
+            .map(|n| {
+                let p = dir.path().join(n);
+                fs::write(&p, n).unwrap();
+                (p, n.to_owned())
+            })
+            .into();
+        let no = AtomicBool::new(false);
+        let mut files = Files::default();
+        files.prefetch(&paths, &no, &mut |_| {});
+        for (p, rel) in &paths {
+            assert!(matches!(files.on_disk(p, rel).unwrap(), OnDisk::File(_)));
+        }
+        assert!(files.seen.is_empty(), "{:?}", files.seen);
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(10);
+        for (p, _) in &paths {
+            fs::File::options()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        let mut files = Files::default();
+        files.prefetch(&paths, &no, &mut |_| {});
+        files.on_disk(&paths[0].0, "a").unwrap();
+        let mut one = Files::default();
+        one.on_disk(&paths[1].0, "b").unwrap();
+        assert_eq!(files.seen.len() + one.seen.len(), 2);
+    }
+
+    /// #300 review: a file deleted after the shared stat and before its hash is
+    /// absent, as before the stat was shared, not an error.
+    #[test]
+    fn a_file_deleted_between_stat_and_hash_is_absent() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a");
+        fs::write(&p, "a").unwrap();
+        let mut files = Files::default();
+        files.prefetch(
+            &[(p.clone(), "a".into())],
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        fs::remove_file(&p).unwrap();
+        assert_eq!(files.on_disk(&p, "a").unwrap(), OnDisk::Absent);
+    }
 
     fn file(bytes: &[u8]) -> (ExpectedFile, Digest) {
         use sha2::{Digest as _, Sha256};

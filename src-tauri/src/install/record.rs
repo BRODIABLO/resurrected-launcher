@@ -55,6 +55,22 @@ fn owner(product_root: &Path, installed: &InstalledRelease) -> Owner {
 }
 
 /// The stamp of a regular file, or `None` when its time cannot be read.
+/// How much older than the start of its hash a file's modified time must be for
+/// the record to vouch for it (git's racy-time rule). Coarse clocks (FAT32's 2 s,
+/// network shares) could otherwise hide a same-size write right after the hash.
+const RACY_NS: u64 = 3_000_000_000;
+
+/// Now, in nanoseconds since the epoch, as [`stamp`] counts.
+pub(crate) fn now_ns() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+}
+
+/// Whether a file stamped `s` and hashed from `started` (ns) may be recorded.
+pub(crate) fn settled(s: Stamp, started: u64) -> bool {
+    crate::install::download::record_fresh() || s.1.saturating_add(RACY_NS) <= started
+}
+
 pub(crate) fn stamp(meta: &std::fs::Metadata) -> Option<Stamp> {
     let t = meta.modified().ok()?;
     let ns = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
