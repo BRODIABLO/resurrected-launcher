@@ -4,6 +4,7 @@ import { subscribe } from "../api/subscribe";
 import type { SceneOpen } from "../api/fixtures";
 import type {
   Inspection,
+  LauncherApi,
   NewsState,
   OperationKind,
   OperationRequest,
@@ -33,6 +34,30 @@ import { progressStats } from "./stats";
 import { PLAY_CHECK_MS, refreshCatalogWithin, type ProductData } from "./store";
 
 export type Tab = "overview" | "notes";
+
+/** Update download sizes, read at most once per API and key (product, location, installed and
+ *  offered release) in a launcher session. The read plans only from the record of the installed
+ *  files: it reads file times, hashes only files that changed since the record, and is refused
+ *  (no figure) when there is no record (issue 300).
+ *  A failed read is retried next time; the Update click still inspects afresh. */
+const updateSizes = new WeakMap<LauncherApi, Map<string, Promise<number | null>>>();
+function updateSize(api: LauncherApi, productId: string, key: string): Promise<number | null> {
+  let byKey = updateSizes.get(api);
+  if (!byKey) updateSizes.set(api, (byKey = new Map()));
+  let size = byKey.get(key);
+  if (!size) {
+    const forget = byKey;
+    size = api.inspectOperation({ product_id: productId, kind: "update", record_only: true }).then(
+      (i) => i.download_bytes,
+      () => {
+        forget.delete(key);
+        return null;
+      },
+    );
+    byKey.set(key, size);
+  }
+  return size;
+}
 
 /** A tray request for this product: the save-breaking dialog, or the Overview with its notice. */
 export interface TrayFocus {
@@ -203,6 +228,8 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
   const [releases, setReleases] = useState<ReleaseNotes[] | null>(null);
   const [dialog, setDialog] = useState<DialogState>(() => (open === "d2r-choose" ? { kind: "locate" } : null));
   const [installInspection, setInstallInspection] = useState<Inspection | null>(null);
+  /** The update's download size and the key it was read for, shown before Update is clicked (issue 298). */
+  const [updateBytes, setUpdateBytes] = useState<{ key: string; bytes: number | null } | null>(null);
   /** The inspection of the operation last started from this page: what repair restores, and what
    *  any operation downloads (issue 295). */
   const [opInspection, setOpInspection] = useState<Inspection | null>(null);
@@ -257,6 +284,18 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
     };
     // recommendedId and the location change the verdict (Adopt, Install, Clean install) after a background refresh.
   }, [api, product.id, needsInstallInspection, recommendedId, locationPath]);
+
+  // An available update shows what it downloads; a figure read for another key is never shown.
+  const updateKey = journey === "update" ? JSON.stringify([product.id, locationPath, installedId, recommendedId]) : null;
+  useEffect(() => {
+    if (!updateKey) return;
+    let live = true;
+    void updateSize(api, product.id, updateKey).then((bytes) => live && setUpdateBytes({ key: updateKey, bytes }));
+    return () => {
+      live = false;
+    };
+  }, [api, product.id, updateKey]);
+  const updateDownload = updateBytes && updateBytes.key === updateKey ? updateBytes.bytes : null;
 
   // Outcomes: failures toast; an uninstall's report fills its dialog.
   useEffect(() => {
@@ -624,7 +663,14 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
             {busy("primary", "Update", "update", () => operate("update"))}
             {!compact && installed && !["build_unsupported", "loader_unsupported", "loader_modified"].includes(state.readiness.status) && busy("ghost", `Play ${installed.display_version}`, "play", play)}
             {!compact && manage}
-            {!compact && offered && line("new", `${offered} available`)}
+            {!compact &&
+              offered &&
+              line(
+                "new",
+                updateDownload
+                  ? `${offered} available · ${formatBytes(updateDownload)} to download`
+                  : `${offered} available`,
+              )}
           </>
         );
       case "blocked":

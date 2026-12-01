@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use crate::contract::{ErrorCode, LauncherError, ProductId, Sha256Digest};
 
 pub use diagnostics::{DiagnosticsContext, DiagnosticsReport, Redactor, NEVER_INCLUDED};
+pub(crate) use file::write_atomic;
 pub use file::{StateIssue, StateProblem};
 
 const PREFERENCES_FILE: &str = "preferences.json";
@@ -32,6 +33,7 @@ const INSTALLED_SCHEMA: u32 = 1;
 const CACHE_INDEX_FILE: &str = "metadata-cache.json";
 const CACHE_INDEX_SCHEMA: u32 = 1;
 const CACHE_DIR: &str = "metadata-cache";
+const FILE_RECORDS_DIR: &str = "installed-files";
 
 /// Player preferences (Settings, plus the remembered product).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,6 +520,15 @@ impl StateStore {
             let _ = self.save_cache(cache);
         }
         None
+    }
+
+    /// Where the installed-file record of `product_root` lives (#300): one file per
+    /// product root, named by a hash of the folder, so a record never follows the
+    /// product to another D2R location.
+    pub fn file_record_path(&self, product_root: &Path) -> PathBuf {
+        let key = crate::game::detect::same_folder_key(product_root);
+        let name = format!("{}.json", sha256(key.as_bytes()));
+        self.dir.join(FILE_RECORDS_DIR).join(name)
     }
 
     /// Where the app writes the launcher log that diagnostics may include.

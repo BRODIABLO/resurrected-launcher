@@ -28,6 +28,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      # nextest and plain cargo test skip example tests (#300).
+      - run: cargo test --locked --example validate-release
 
   # Tests sharded across runners by cargo-nextest (hash partition).
   test:

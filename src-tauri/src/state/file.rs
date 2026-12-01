@@ -66,7 +66,7 @@ pub(super) fn io_error(path: &Path, err: io::Error) -> LauncherError {
 
 /// Writes `bytes` to a temp file beside `path`, flushes it to disk, then renames it
 /// over `path`, so a crash at any point leaves either the old or the new file.
-pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), LauncherError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), LauncherError> {
     write_atomic_inner(path, bytes, None).map_err(|e| io_error(path, e))
 }
 

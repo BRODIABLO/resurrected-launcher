@@ -957,6 +957,13 @@ describe("journey states", () => {
     expect(names(api)).toContain("openLoaderDownloadPage");
   });
 
+  // issue 298: the update's download size shows before Update is clicked.
+  it("update shows the download size before it starts", async () => {
+    const { api } = mount("update");
+    expect(await screen.findByText(/^alpha [\d.]+ available · 1\.2 GB to download$/)).toBeTruthy();
+    expect(names(api)).not.toContain("startOperation");
+  });
+
   it("install shows the release and free space needed", async () => {
     mount("install");
     expect(await screen.findByText("alpha 0.4.2 · 1.2 GB to download · 3.6 GB free space needed")).toBeTruthy();

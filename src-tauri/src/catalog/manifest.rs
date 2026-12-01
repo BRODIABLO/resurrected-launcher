@@ -190,7 +190,9 @@ pub struct ReleaseManifest {
     pub packs: Vec<Pack>,
     /// Paths relative to `install_root`.
     pub inventory: ExpectedInventory,
-    shipped_defaults: Vec<RelativePath>,
+    /// Upper-cased path -> ownership of every listed file, so a lookup is not a
+    /// scan of the inventory (#300).
+    owners: BTreeMap<String, Ownership>,
     /// Upper-cased path -> `previous_default_sha256` of that shipped default.
     previous_defaults: BTreeMap<String, Vec<Sha256Digest>>,
     pub compatibility: Compatibility,
@@ -279,14 +281,8 @@ impl ReleaseManifest {
 
     /// Ownership of a path relative to `install_root`, compared as Windows does.
     pub fn ownership_of(&self, path: &RelativePath) -> Ownership {
-        let same = |p: &RelativePath| p.as_str().to_uppercase() == path.as_str().to_uppercase();
-        if self.shipped_defaults.iter().any(same) {
-            Ownership::ShippedDefault
-        } else if self.inventory.files().iter().any(|f| same(&f.path)) {
-            Ownership::Managed
-        } else {
-            Ownership::Unknown
-        }
+        let key = path.as_str().to_uppercase();
+        self.owners.get(&key).copied().unwrap_or(Ownership::Unknown)
     }
 
     /// The SHA-256 values earlier releases published for the shipped default at
@@ -643,7 +639,7 @@ impl RawManifest {
         if !schema4 && self.packs.is_some() {
             return Err(CatalogError::Malformed("unknown field `packs`".to_owned()));
         }
-        let mut shipped_defaults = Vec::new();
+        let mut owners = BTreeMap::new();
         let mut previous_defaults = BTreeMap::new();
         let mut pack_of = Vec::with_capacity(self.files.len());
         let files = each("files", self.files, |field, f| {
@@ -681,9 +677,14 @@ impl RawManifest {
                 })?;
                 previous_defaults.insert(file.path.as_str().to_uppercase(), prev);
             }
+            let key = file.path.as_str().to_uppercase();
             match f.ownership {
-                Ownership::Managed => {}
-                Ownership::ShippedDefault => shipped_defaults.push(file.path.clone()),
+                Ownership::Managed => {
+                    owners.entry(key).or_insert(Ownership::Managed);
+                }
+                Ownership::ShippedDefault => {
+                    owners.insert(key, Ownership::ShippedDefault);
+                }
                 Ownership::Unknown => {
                     return Err(invalid(
                         format!("{field}.ownership"),
@@ -715,10 +716,7 @@ impl RawManifest {
         let setting = |field: &str, s: RawSetting| -> Result<Setting, CatalogError> {
             let file = check::path(&format!("{field}.file"), s.file)?;
             let key = file.as_str().to_uppercase();
-            if !shipped_defaults
-                .iter()
-                .any(|d: &RelativePath| d.as_str().to_uppercase() == key)
-            {
+            if owners.get(&key) != Some(&Ownership::ShippedDefault) {
                 return Err(invalid(
                     format!("{field}.file"),
                     "must be a shipped_default file of this release",
@@ -865,7 +863,8 @@ impl RawManifest {
             archive,
             packs,
             inventory,
-            shipped_defaults,
+            owners,
+
             previous_defaults,
             compatibility,
             saves,

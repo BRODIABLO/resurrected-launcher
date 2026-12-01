@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use super::download::{hash_file, io_error, verify_file};
 use super::paths::{under, TransactionPaths};
+use super::preserve::Files;
 use crate::catalog::{ArchiveFormat, ReleaseManifest};
 use crate::contract::{
     ErrorCode, ExpectedInventory, LauncherError, ListingMismatch, RelativePath, Sha256Digest,
@@ -579,12 +580,23 @@ pub fn verify_staging(
     let staging = paths.staging();
     let (mut files, mut dirs) = (HashSet::new(), HashSet::new());
     walk(staging, "", &mut files, &mut dirs)?;
-    for expected in inventory.files() {
+    // Hashed in parallel first; a file that failed is hashed again below, so it
+    // reports its own error (#300).
+    let mut hashed = Files::default();
+    let listed: Vec<_> = (inventory.files().iter())
+        .map(|f| (under(staging, &f.path), f.path.to_string()))
+        .collect();
+    hashed.prefetch(&listed, cancel, &mut |_| {});
+    for (expected, (path, _)) in inventory.files().iter().zip(&listed) {
         let rel = expected.path.as_str();
         if !files.remove(rel) {
             return Err(mismatch(format!("{rel} is missing from staging")));
         }
-        let (size, digest) = hash_file(&under(staging, &expected.path), cancel)?;
+        let (size, digest) = match hashed.cached(path, rel) {
+            Some(d) => d,
+            None => hash_file(path, cancel)?,
+        };
+
         if size != expected.size || &digest != expected.sha256.as_bytes() {
             return Err(mismatch(format!(
                 "{rel} differs from the release inventory"

@@ -18,4 +18,5 @@ pub mod paths;
 pub mod plan;
 pub mod preflight;
 pub mod preserve;
+pub(crate) mod record;
 pub mod transaction;

@@ -14,11 +14,17 @@
 //! given or reused, every pack must be exactly one of the two. With every pack
 //! declared reused, it also prints that no pack bytes were checked.
 //! Exit status: 0 valid, 1 invalid (each problem on stderr), 2 usage.
+//!
+//! 7-Zip is found at run time, so a copied exe works: `$VALIDATE_RELEASE_7ZA` if
+//! set, else `7za.exe` or `resources/7zip/7za.exe` beside the exe (the launcher's
+//! own layout), else this checkout's `src-tauri/resources/7zip/7za.exe`. It must
+//! match the launcher's pinned 7-Zip.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use resurrected_launcher_lib::catalog::{Availability, Feed, ReleaseManifest};
+use resurrected_launcher_lib::install::extract::SevenZip;
 use sha2::{Digest, Sha256};
 
 fn hex(bytes: &[u8]) -> String {
@@ -132,9 +138,23 @@ fn check(args: &[String], reused: &[&str]) -> Result<Checked, String> {
     Ok((problems, summary, note))
 }
 
+/// The 7-Zip to run, in the order the module docs give; checked against the pin.
+fn seven_zip(exe: Option<&Path>) -> Result<PathBuf, String> {
+    let beside = exe.and_then(Path::parent);
+    let found = std::env::var_os("VALIDATE_RELEASE_7ZA")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let near = ["7za.exe", "resources/7zip/7za.exe"].map(|p| beside.map(|d| d.join(p)));
+            near.into_iter().flatten().find(|p| p.is_file())
+        })
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/7zip/7za.exe"));
+    SevenZip::bundled(&found).map_err(|e| format!("7-Zip: {}", e.message))?;
+    Ok(found)
+}
+
 /// `7za l -slt` entries as (path, size), size `None` for a directory.
 fn list(archive: &str) -> Result<Vec<(String, Option<u64>)>, String> {
-    let seven_zip = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/7zip/7za.exe");
+    let seven_zip = seven_zip(std::env::current_exe().ok().as_deref())?;
     let out = Command::new(&seven_zip)
         .args(["l", "-slt", "-ba", "-t7z", "--", archive])
         .output()
@@ -181,8 +201,10 @@ fn main() -> ExitCode {
     };
     if args.len() < 2 {
         eprintln!(
-            "usage: validate-release <release-manifest.json> <feed.json> [<archive.7z>...] [--reused <content_id>...]"
+            "usage: validate-release <release-manifest.json> <feed.json> [<archive.7z>...] [--reused <content_id>...]\n\
+             7-Zip: $VALIDATE_RELEASE_7ZA, else 7za.exe or resources/7zip/7za.exe beside this exe, else the build checkout's copy"
         );
+
         return ExitCode::from(2);
     }
     match check(args, &reused) {
@@ -203,5 +225,28 @@ fn main() -> ExitCode {
             eprintln!("invalid: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+/// `cargo test --example validate-release`: a copied exe finds 7-Zip beside it.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copied_exe_uses_the_pinned_7zip_beside_it_and_refuses_another() {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/7zip/7za.exe");
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("validate-release.exe");
+        assert_eq!(
+            seven_zip(Some(&exe)).unwrap(),
+            checkout,
+            "falls back to the checkout"
+        );
+        let beside = dir.path().join("7za.exe");
+        std::fs::copy(&checkout, &beside).unwrap();
+        assert_eq!(seven_zip(Some(&exe)).unwrap(), beside);
+        std::fs::write(&beside, b"not 7-Zip").unwrap();
+        assert!(seven_zip(Some(&exe)).is_err());
     }
 }

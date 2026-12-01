@@ -1992,3 +1992,21 @@ fn old_install_records_are_stamped_only_where_the_product_folder_exists() {
     assert_eq!(stamped(&rig), Some(a));
     assert_eq!(rig.state().readiness, Readiness::Ready);
 }
+
+/// #300: a record-only inspection, for the figure shown before Update, plans from
+/// the installed-file record and is refused, having read nothing, without one.
+#[test]
+fn a_record_only_update_inspection_needs_the_installed_file_record() {
+    let rig = Rig::new();
+    rig.install(PD2R_1);
+    rig.publish(PD2R_2);
+    let only = json!({ "record_only": true });
+    let full = rig.inspect("update", json!({})).unwrap();
+    let quick = rig.inspect("update", only.clone()).unwrap();
+    assert_eq!(quick.token, full.token);
+
+    fs::remove_dir_all(rig._state_dir.path().join("installed-files")).unwrap();
+    let err = rig.inspect("update", only).unwrap_err();
+    assert_eq!(code(err), "invalid_request");
+    assert_eq!(rig.run("update", json!({}))["status"], "succeeded");
+}

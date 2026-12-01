@@ -82,6 +82,8 @@ export interface OperationRequest {
   kind: OperationKind;
   acknowledge_save_breaking?: boolean;
   consent_clean_install?: boolean;
+  /** Inspection only: plan from the record of the installed files alone; refused without one (issue 300). */
+  record_only?: boolean;
 }
 
 /** Mirrors `state::InstalledRelease`. */
