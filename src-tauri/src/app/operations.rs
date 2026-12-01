@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::catalog::DEFAULT_FEED_URL;
-use crate::catalog::{Availability, Feed, ReleaseManifest};
+use crate::catalog::{manifest_identity, Availability, Feed, ReleaseManifest, FEED_IDENTITY};
 use crate::contract::{
     Boundary, CancelRequest, ErrorCode, FaultInjector, FaultPoint, GameLocation, InjectedFault,
     LauncherError, NoFaults, OperationKind, OperationOutcome, OperationRequest, OutcomeReport,
@@ -78,11 +78,20 @@ pub trait Releases: Send + Sync {
     ) -> Vec<ReleaseManifest> {
         Vec::new()
     }
+    /// Prepares later reads without holding `state` for long. Default: nothing.
+    fn warm(&self, _state: &Mutex<StateStore>) {}
 }
 
 /// Reads the feed (`feed`) and manifests (`manifest/<product>/<release>`) from
-/// State's metadata cache, re-validating them on every read.
-pub struct CachedReleases;
+/// State's metadata cache. Each manifest is parsed once per session and kept by
+/// SHA-256 (#302); [`Releases::warm`] parses the ones installed or recommended
+/// outside the State lock and drops the rest.
+#[derive(Default)]
+pub struct CachedReleases {
+    parsed: Mutex<HashMap<Sha256Digest, Arc<ReleaseManifest>>>,
+    /// Manifest parses so far, for tests.
+    parses: AtomicUsize,
+}
 
 fn metadata(why: String) -> LauncherError {
     LauncherError::new(ErrorCode::MetadataInvalid, why)
@@ -92,25 +101,61 @@ pub(super) fn invalid(why: impl Into<String>) -> LauncherError {
     LauncherError::new(ErrorCode::InvalidRequest, why)
 }
 
-fn cached_manifest(
-    state: &mut StateStore,
-    product: &ProductId,
-    release_id: &str,
-    sha256: &Sha256Digest,
-) -> Result<Release, LauncherError> {
-    let identity = format!("manifest/{}/{release_id}", product.0);
-    let cached = state
-        .cached(&identity)
-        .filter(|c| &c.sha256 == sha256)
-        .ok_or_else(|| metadata(format!("release manifest {release_id} is not available")))?;
-    let manifest = ReleaseManifest::parse(&cached.bytes)?;
-    if &manifest.product_id != product || manifest.release_id != release_id {
-        return Err(metadata(format!("cached manifest is not {release_id}")));
+impl CachedReleases {
+    fn parsed(&self) -> MutexGuard<'_, HashMap<Sha256Digest, Arc<ReleaseManifest>>> {
+        self.parsed.lock().unwrap_or_else(|e| e.into_inner())
     }
-    Ok(Release {
-        manifest,
-        sha256: cached.sha256,
-    })
+
+    /// The manifest cached under `identity`: parsed before, else read and parsed.
+    fn manifest(
+        &self,
+        state: &mut StateStore,
+        identity: &str,
+    ) -> Option<Result<(Sha256Digest, Arc<ReleaseManifest>), LauncherError>> {
+        let (sha256, _) = state.cached_blob(identity)?;
+        if let Some(m) = self.parsed().get(&sha256) {
+            return Some(Ok((sha256, Arc::clone(m))));
+        }
+        let cached = state.cached(identity)?;
+        Some(
+            self.parse(cached.sha256, &cached.bytes)
+                .map(|m| (cached.sha256, m)),
+        )
+    }
+
+    fn parse(
+        &self,
+        sha256: Sha256Digest,
+        bytes: &[u8],
+    ) -> Result<Arc<ReleaseManifest>, LauncherError> {
+        self.parses.fetch_add(1, Ordering::Relaxed);
+        let m = Arc::new(ReleaseManifest::parse(bytes)?);
+        self.parsed().insert(sha256, Arc::clone(&m));
+        Ok(m)
+    }
+
+    fn cached_manifest(
+        &self,
+        state: &mut StateStore,
+        product: &ProductId,
+        release_id: &str,
+        sha256: &Sha256Digest,
+    ) -> Result<Release, LauncherError> {
+        let unavailable = || metadata(format!("release manifest {release_id} is not available"));
+        let (sha, manifest) = self
+            .manifest(state, &manifest_identity(product, release_id))
+            .ok_or_else(unavailable)??;
+        if &sha != sha256 {
+            return Err(unavailable());
+        }
+        if &manifest.product_id != product || manifest.release_id != release_id {
+            return Err(metadata(format!("cached manifest is not {release_id}")));
+        }
+        Ok(Release {
+            manifest: (*manifest).clone(),
+            sha256: sha,
+        })
+    }
 }
 
 impl Releases for CachedReleases {
@@ -133,7 +178,7 @@ impl Releases for CachedReleases {
         let Availability::Available(pointer) = &entry.availability else {
             return Err(invalid(format!("{} is coming soon", product.0)));
         };
-        let release = cached_manifest(
+        let release = self.cached_manifest(
             state,
             product,
             &pointer.release_id,
@@ -148,7 +193,7 @@ impl Releases for CachedReleases {
         state: &mut StateStore,
         record: &InstalledRelease,
     ) -> Result<Release, LauncherError> {
-        cached_manifest(
+        self.cached_manifest(
             state,
             &record.product_id,
             &record.release_id,
@@ -168,15 +213,44 @@ impl Releases for CachedReleases {
             if identity[prefix.len()..] == *release_id {
                 continue;
             }
-            let Some(cached) = state.cached(&identity) else {
-                continue;
-            };
-            match ReleaseManifest::parse(&cached.bytes) {
-                Ok(m) if &m.product_id == product => out.push(m),
+            match self.manifest(state, &identity) {
+                Some(Ok((_, m))) if &m.product_id == product => out.push((*m).clone()),
                 _ => {}
             }
         }
         out
+    }
+
+    fn warm(&self, state: &Mutex<StateStore>) {
+        let wanted: Vec<_> = {
+            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ids: Vec<String> = state
+                .installed_releases()
+                .iter()
+                .map(|r| manifest_identity(&r.product_id, &r.release_id))
+                .collect();
+            let feed = state.cached(FEED_IDENTITY).map(|c| Feed::parse(&c.bytes));
+            for p in feed.and_then(Result::ok).iter().flat_map(|f| &f.products) {
+                if let Availability::Available(r) = &p.availability {
+                    ids.push(manifest_identity(&p.product_id, &r.release_id));
+                }
+            }
+            ids.iter().filter_map(|i| state.cached_blob(i)).collect()
+        };
+        self.parsed()
+            .retain(|sha, _| wanted.iter().any(|(w, _)| w == sha));
+        for (sha256, path) in wanted {
+            if self.parsed().contains_key(&sha256) {
+                continue;
+            }
+            // Read outside State: a blob removed or damaged meanwhile is skipped.
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if Sha256Digest::from_bytes(Sha256::digest(&bytes).into()) == Some(sha256) {
+                let _ = self.parse(sha256, &bytes);
+            }
+        }
     }
 }
 
@@ -1011,9 +1085,79 @@ mod earlier_tests {
             .unwrap();
         state.put_cached("feed", b"{}").unwrap();
 
-        let earlier = CachedReleases.earlier(&mut state, &pd2r, "pd2r-0.4.0-alpha.1");
+        let earlier = CachedReleases::default().earlier(&mut state, &pd2r, "pd2r-0.4.0-alpha.1");
 
         let ids: Vec<_> = earlier.iter().map(|m| m.release_id.as_str()).collect();
         assert_eq!(ids, ["pd2r-0.1.0-alpha"]);
+    }
+
+    /// #302: a manifest is parsed once per SHA-256; new bytes are parsed again.
+    #[test]
+    fn a_cached_manifest_is_parsed_once_per_sha256() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = StateStore::open(dir.path());
+        let pd2r = ProductId("pd2r".into());
+        let id = "pd2r-0.4.0-alpha.1";
+        let bytes = fixture("valid/release-manifest.json");
+        let releases = CachedReleases::default();
+        let parses = || releases.parses.load(Ordering::Relaxed);
+
+        let sha = state
+            .put_cached(&format!("manifest/pd2r/{id}"), &bytes)
+            .unwrap();
+        releases
+            .cached_manifest(&mut state, &pd2r, id, &sha)
+            .unwrap();
+        releases
+            .cached_manifest(&mut state, &pd2r, id, &sha)
+            .unwrap();
+        assert_eq!(parses(), 1);
+
+        let changed = [bytes.as_slice(), b"\n"].concat();
+        let new_sha = state
+            .put_cached(&format!("manifest/pd2r/{id}"), &changed)
+            .unwrap();
+        assert!(releases
+            .cached_manifest(&mut state, &pd2r, id, &sha)
+            .is_err());
+        releases
+            .cached_manifest(&mut state, &pd2r, id, &new_sha)
+            .unwrap();
+        assert_eq!(parses(), 2);
+    }
+
+    /// #302: warm parses the recommended manifest outside State and keeps only
+    /// the installed and recommended ones.
+    #[test]
+    fn warm_parses_the_recommended_manifest_and_drops_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = StateStore::open(dir.path());
+        let pd2r = ProductId("pd2r".into());
+        let old = fixture("real/pd2r-0.1.0-alpha/release-manifest.json");
+        state
+            .put_cached("manifest/pd2r/pd2r-0.1.0-alpha", &old)
+            .unwrap();
+        let sha = state
+            .put_cached(
+                "manifest/pd2r/pd2r-0.4.0-alpha.1",
+                &fixture("valid/release-manifest.json"),
+            )
+            .unwrap();
+        state
+            .put_cached("feed", &fixture("valid/feed.json"))
+            .unwrap();
+        let releases = CachedReleases::default();
+        releases.earlier(&mut state, &pd2r, "pd2r-0.4.0-alpha.1");
+        assert_eq!(releases.parsed().len(), 1);
+
+        let state = Mutex::new(state);
+        releases.warm(&state);
+        assert_eq!(releases.parsed().keys().collect::<Vec<_>>(), [&sha]);
+        let mut state = state.into_inner().unwrap();
+        let id = "pd2r-0.4.0-alpha.1";
+        releases
+            .cached_manifest(&mut state, &pd2r, id, &sha)
+            .unwrap();
+        assert_eq!(releases.parses.load(Ordering::Relaxed), 2);
     }
 }

@@ -82,7 +82,7 @@ impl Rig {
         let browser = Browser::default();
         let mut launcher = Launcher::new(
             StateStore::open(state.path()),
-            Box::new(CachedReleases),
+            Box::new(CachedReleases::default()),
             Downloader::with_tls(server.tls_config()),
             support::seven_zip(),
             Box::new(SystemHost),

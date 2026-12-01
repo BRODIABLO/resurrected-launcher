@@ -36,6 +36,8 @@ pub(super) fn parse<T: DeserializeOwned>(
     if let Some(key) = executable_key(&value) {
         return Err(CatalogError::ExecutableMetadata { key });
     }
+    // Free the untyped tree first: it is the largest allocation for a large manifest.
+    drop(value);
     // Typed parse from the bytes, not the Value: derived structs reject duplicate keys,
     // which a Value would silently collapse to the last one.
     serde_json::from_slice(bytes).map_err(|e| CatalogError::Malformed(e.to_string()))

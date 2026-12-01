@@ -31,7 +31,7 @@ The packager must refuse to produce or publish a manifest that the launcher woul
 - No absolute, drive, `..`, Windows-reserved, trailing dot/space or case-duplicate paths; nothing under a file.
 - `archive.file_count`/`total_size` match `files`, and the 7z's actual entry list matches `files` + `empty_dirs` exactly.
 - No command, script, hook or argument keys.
-- The manifest is at most 8 MiB (schema 3) or 64 MiB (schema 4), and the feed at most 1 MiB. A schema-4 manifest above 8 MiB is allowed. Optionally print a non-failing warning: launchers up to 0.1.9 show a generic refresh error for every product until they self-update ([release-packs.md](../specs/release-packs.md#not-established--risks)).
+- The manifest is at most 8 MiB (schema 3) or 64 MiB (schema 4), and the feed at most 1 MiB. A schema-4 manifest above 8 MiB is allowed. Optionally print a non-failing warning: launchers up to 0.1.9 show a generic error for every product until they self-update ("release information couldn't be read" on 0.1.7 to 0.1.9, "Offline" on 0.1.2 to 0.1.6) ([release-packs.md](../specs/release-packs.md#not-established--risks)).
 - `--incomplete` builds are never published to the recommended track.
 
 ### `validate-release`

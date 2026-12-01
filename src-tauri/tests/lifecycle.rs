@@ -297,7 +297,7 @@ fn helper_plays_then_quits() {
     let game = play(&location, &manifest, &Readiness::Ready, &SystemGameHost).unwrap();
     fs::write(std::env::var_os(QUIT_PID).unwrap(), game.pid.to_string()).unwrap();
     let state = tempfile::tempdir().unwrap();
-    let releases = Box::new(CachedReleases);
+    let releases = Box::new(CachedReleases::default());
     let (app, _webview) = mount(state.path(), &root, releases, Downloader::new());
     assert_eq!(lifecycle::quit(app.handle()), Quit::Exit);
     std::process::exit(0);
@@ -411,7 +411,7 @@ fn quit_while_an_install_downloads_asks_and_does_not_exit() {
 #[test]
 fn a_refused_tray_play_sends_its_error_to_the_window() {
     let (state, d2r) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let releases = Box::new(CachedReleases);
+    let releases = Box::new(CachedReleases::default());
     let (app, _webview) = mount(state.path(), d2r.path(), releases, Downloader::new());
     let (requests, states) = (
         events(&app, app::TRAY_EVENT),
@@ -431,7 +431,7 @@ fn a_refused_tray_play_sends_its_error_to_the_window() {
 #[test]
 fn a_refused_tray_update_sends_its_error_to_the_window() {
     let (state, d2r) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let releases = Box::new(CachedReleases);
+    let releases = Box::new(CachedReleases::default());
     let (app, _webview) = mount(state.path(), d2r.path(), releases, Downloader::new());
     let requests = events(&app, app::TRAY_EVENT);
     let mut tray = lifecycle::Model::default();
@@ -513,7 +513,7 @@ fn a_product_installed_in_two_d2r_folders_is_known_once() {
     let (app, _webview) = mount(
         state.path(),
         d2r.path(),
-        Box::new(CachedReleases),
+        Box::new(CachedReleases::default()),
         Downloader::new(),
     );
     let known = tauri::Manager::state::<Arc<Launcher>>(&app).known_products();

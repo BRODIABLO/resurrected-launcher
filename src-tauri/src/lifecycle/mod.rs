@@ -44,7 +44,7 @@ pub fn run() {
         let seven_zip = paths.resolve("resources/7zip/7za.exe", BaseDirectory::Resource)?;
         let launcher = Launcher::new(
             StateStore::open(&paths.app_local_data_dir()?),
-            Box::new(CachedReleases),
+            Box::new(CachedReleases::default()),
             Downloader::new(),
             SevenZip::bundled(&seven_zip)?,
             Box::new(SystemHost),

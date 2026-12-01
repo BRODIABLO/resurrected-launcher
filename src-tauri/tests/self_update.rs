@@ -239,7 +239,7 @@ struct Setup {
 impl Default for Setup {
     fn default() -> Self {
         Self {
-            releases: Box::new(app::CachedReleases),
+            releases: Box::new(app::CachedReleases::default()),
             downloader: Downloader::new(),
         }
     }

@@ -478,6 +478,14 @@ impl StateStore {
             .collect()
     }
 
+    /// The SHA-256 cached for `identity` and the path of its bytes, from the index
+    /// alone, so a caller can read them without holding State (#302). The caller
+    /// verifies the bytes: by then the blob may be gone or damaged.
+    pub fn cached_blob(&self, identity: &str) -> Option<(Sha256Digest, PathBuf)> {
+        let e = self.cache.iter().find(|e| e.identity == identity)?;
+        Some((e.sha256, self.blob_path(&e.sha256)))
+    }
+
     /// The cached bytes for `identity`, if present and still matching their
     /// SHA-256. A damaged blob is quarantined, a missing one forgotten, and both
     /// reported; a blob that cannot be read right now is reported and kept.

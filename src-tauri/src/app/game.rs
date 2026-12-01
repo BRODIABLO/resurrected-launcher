@@ -737,6 +737,7 @@ impl Launcher {
         }
         let (launcher, app) = (Arc::clone(self), app.clone());
         std::thread::spawn(move || {
+            launcher.releases.warm(&launcher.state);
             let done = match launcher.refresh_catalog() {
                 Ok(product_errors) => {
                     for (product, error) in &product_errors {
@@ -749,6 +750,7 @@ impl Launcher {
                     CatalogState::Failed { error }
                 }
             };
+            launcher.releases.warm(&launcher.state);
             *launcher.catalog.lock().unwrap_or_else(|e| e.into_inner()) = done;
             let _ = app.emit(STATE_EVENT, Versioned::new(()));
         });

@@ -23,7 +23,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use resurrected_launcher_lib::catalog::{Availability, Feed, ReleaseManifest};
+use resurrected_launcher_lib::catalog::{
+    old_launcher_size_note, Availability, Feed, ReleaseManifest,
+};
 use resurrected_launcher_lib::install::extract::SevenZip;
 use sha2::{Digest, Sha256};
 
@@ -38,8 +40,8 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
-/// The problems found, the summary, and a note when no pack bytes were checked.
-type Checked = (Vec<String>, String, Option<String>);
+/// The problems found, the summary, and notes (no pack bytes checked, size).
+type Checked = (Vec<String>, String, Vec<String>);
 
 fn check(args: &[String], reused: &[&str]) -> Result<Checked, String> {
     let manifest_bytes = read(&args[0])?;
@@ -134,8 +136,9 @@ fn check(args: &[String], reused: &[&str]) -> Result<Checked, String> {
             )
         }
     };
-    let note = manifest.unchecked_packs_note(&given, reused);
-    Ok((problems, summary, note))
+    let notes = manifest.unchecked_packs_note(&given, reused).into_iter();
+    let notes = notes.chain(old_launcher_size_note(manifest_bytes.len() as u64));
+    Ok((problems, summary, notes.collect()))
 }
 
 /// The 7-Zip to run, in the order the module docs give; checked against the pin.
@@ -208,9 +211,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     match check(args, &reused) {
-        Ok((problems, summary, note)) if problems.is_empty() => {
+        Ok((problems, summary, notes)) if problems.is_empty() => {
             println!("{summary}: {}", args.join(" "));
-            if let Some(note) = note {
+            for note in notes {
                 println!("{note}");
             }
             ExitCode::SUCCESS
@@ -228,11 +231,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// `cargo test --example validate-release`: a copied exe finds 7-Zip beside it.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// `cargo test --example validate-release`: a copied exe finds 7-Zip beside it.
     #[test]
     fn a_copied_exe_uses_the_pinned_7zip_beside_it_and_refuses_another() {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/7zip/7za.exe");
@@ -248,5 +251,35 @@ mod tests {
         assert_eq!(seven_zip(Some(&exe)).unwrap(), beside);
         std::fs::write(&beside, b"not 7-Zip").unwrap();
         assert!(seven_zip(Some(&exe)).is_err());
+    }
+
+    /// #302: a schema-4 manifest above 8 MiB is valid, with one note for old launchers.
+    #[test]
+    fn a_manifest_above_8_mib_is_valid_with_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fixtures/catalog/packs/valid/sequence-r1.json");
+        let mut manifest = std::fs::read(fixture).unwrap();
+        manifest.resize(8 * 1024 * 1024 + 1, b' ');
+        let feed = serde_json::json!({"schema_version": 3, "products": [{
+            "product_id": "synth",
+            "availability": "available",
+            "recommended": {
+                "release_id": "synth-1.0.0",
+                "manifest_url": "https://example.org/release-manifest.json",
+                "manifest_size": manifest.len(),
+                "manifest_sha256": hex(&manifest),
+            },
+        }]});
+        let (m, f) = (dir.path().join("m.json"), dir.path().join("f.json"));
+        std::fs::write(&m, &manifest).unwrap();
+        std::fs::write(&f, feed.to_string()).unwrap();
+        let args = [m, f].map(|p| p.to_string_lossy().into_owned());
+
+        let (problems, _, notes) = check(&args, &[]).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("launchers 0.1.9 and older"), "{notes:?}");
+        assert_eq!(old_launcher_size_note(8 * 1024 * 1024), None);
     }
 }
