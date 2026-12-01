@@ -69,10 +69,11 @@ pub trait Releases: Send + Sync {
     ) -> Result<Release, LauncherError>;
     /// Every other release manifest of `product` the launcher holds, except
     /// `release_id`: clean install's evidence of what older releases shipped
-    /// (#134). Unreadable or invalid ones are skipped.
+    /// (#134). Unreadable or invalid ones are skipped. Takes State unlocked: the
+    /// manifests are read and parsed without holding it (#302).
     fn earlier(
         &self,
-        _state: &mut StateStore,
+        _state: &Mutex<StateStore>,
         _product: &ProductId,
         _release_id: &str,
     ) -> Vec<ReleaseManifest> {
@@ -91,6 +92,9 @@ pub struct CachedReleases {
     parsed: Mutex<HashMap<Sha256Digest, Arc<ReleaseManifest>>>,
     /// Manifest parses so far, for tests.
     parses: AtomicUsize,
+    /// Runs before each parse, for tests.
+    #[cfg(test)]
+    on_parse: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 fn metadata(why: String) -> LauncherError {
@@ -123,15 +127,33 @@ impl CachedReleases {
         )
     }
 
+    fn parse_bytes(&self, bytes: &[u8]) -> Result<ReleaseManifest, LauncherError> {
+        #[cfg(test)]
+        if let Some(hook) = &self.on_parse {
+            hook();
+        }
+        self.parses.fetch_add(1, Ordering::Relaxed);
+        Ok(ReleaseManifest::parse(bytes)?)
+    }
+
     fn parse(
         &self,
         sha256: Sha256Digest,
         bytes: &[u8],
     ) -> Result<Arc<ReleaseManifest>, LauncherError> {
-        self.parses.fetch_add(1, Ordering::Relaxed);
-        let m = Arc::new(ReleaseManifest::parse(bytes)?);
+        let m = Arc::new(self.parse_bytes(bytes)?);
         self.parsed().insert(sha256, Arc::clone(&m));
         Ok(m)
+    }
+
+    /// The blob at `path`, read without holding State and checked against
+    /// `sha256`; `None` when it is gone, damaged or invalid by then.
+    fn read_blob(&self, sha256: Sha256Digest, path: &Path) -> Option<ReleaseManifest> {
+        let bytes = std::fs::read(path).ok()?;
+        if Sha256Digest::from_bytes(Sha256::digest(&bytes).into()) != Some(sha256) {
+            return None;
+        }
+        self.parse_bytes(&bytes).ok()
     }
 
     fn cached_manifest(
@@ -203,22 +225,29 @@ impl Releases for CachedReleases {
 
     fn earlier(
         &self,
-        state: &mut StateStore,
+        state: &Mutex<StateStore>,
         product: &ProductId,
         release_id: &str,
     ) -> Vec<ReleaseManifest> {
         let prefix = format!("manifest/{}/", product.0);
-        let mut out = Vec::new();
-        for identity in state.cached_identities(&prefix) {
-            if identity[prefix.len()..] == *release_id {
-                continue;
-            }
-            match self.manifest(state, &identity) {
-                Some(Ok((_, m))) if &m.product_id == product => out.push((*m).clone()),
-                _ => {}
-            }
-        }
-        out
+        let blobs: Vec<_> = {
+            let state = state.lock().unwrap_or_else(|e| e.into_inner());
+            state
+                .cached_identities(&prefix)
+                .iter()
+                .filter(|i| i[prefix.len()..] != *release_id)
+                .filter_map(|i| state.cached_blob(i))
+                .collect()
+        };
+        // Older releases are not kept parsed: each would stay in memory until `warm`.
+        blobs
+            .into_iter()
+            .filter_map(|(sha256, path)| {
+                let hit = self.parsed().get(&sha256).map(|m| (**m).clone());
+                hit.or_else(|| self.read_blob(sha256, &path))
+            })
+            .filter(|m| &m.product_id == product)
+            .collect()
     }
 
     fn warm(&self, state: &Mutex<StateStore>) {
@@ -243,12 +272,8 @@ impl Releases for CachedReleases {
             if self.parsed().contains_key(&sha256) {
                 continue;
             }
-            // Read outside State: a blob removed or damaged meanwhile is skipped.
-            let Ok(bytes) = std::fs::read(&path) else {
-                continue;
-            };
-            if Sha256Digest::from_bytes(Sha256::digest(&bytes).into()) == Some(sha256) {
-                let _ = self.parse(sha256, &bytes);
+            if let Some(m) = self.read_blob(sha256, &path) {
+                self.parsed().insert(sha256, Arc::new(m));
             }
         }
     }
@@ -529,31 +554,34 @@ impl Launcher {
     /// installed one for repair and uninstall.
     fn resolve(&self, req: &OperationRequest) -> Result<Resolved, LauncherError> {
         use OperationKind::*;
-        let mut state = locked(&self.state)?;
-        let d2r = self.d2r_root(&state)?;
-        let record = state.installed_release(&req.product_id).cloned();
-        let installed = match &record {
-            Some(r) => Some(self.releases.installed(&mut state, r)?),
-            None => None,
-        };
-        let release = match req.kind {
-            Repair | Uninstall => installed
-                .clone()
-                .ok_or_else(|| invalid(format!("{} is not installed", req.product_id.0)))?,
-            Install | Adopt | Update | CleanInstall => {
-                self.releases.recommended(&mut state, &req.product_id)?
-            }
+        let (d2r, installed, release) = {
+            let mut state = locked(&self.state)?;
+            let d2r = self.d2r_root(&state)?;
+            let record = state.installed_release(&req.product_id).cloned();
+            let installed = match &record {
+                Some(r) => Some(self.releases.installed(&mut state, r)?),
+                None => None,
+            };
+            let release = match req.kind {
+                Repair | Uninstall => installed
+                    .clone()
+                    .ok_or_else(|| invalid(format!("{} is not installed", req.product_id.0)))?,
+                Install | Adopt | Update | CleanInstall => {
+                    self.releases.recommended(&mut state, &req.product_id)?
+                }
+            };
+            (d2r, installed, release)
         };
         let earlier = if req.kind == CleanInstall {
             let id = &release.manifest.release_id;
-            self.releases.earlier(&mut state, &req.product_id, id)
+            self.releases.earlier(&self.state, &req.product_id, id)
         } else {
             Vec::new()
         };
         let history = if installed.is_some() && matches!(req.kind, Install | Update | CleanInstall)
         {
             let id = &release.manifest.release_id;
-            self.releases.earlier(&mut state, &req.product_id, id)
+            self.releases.earlier(&self.state, &req.product_id, id)
         } else {
             Vec::new()
         };
@@ -1085,7 +1113,8 @@ mod earlier_tests {
             .unwrap();
         state.put_cached("feed", b"{}").unwrap();
 
-        let earlier = CachedReleases::default().earlier(&mut state, &pd2r, "pd2r-0.4.0-alpha.1");
+        let earlier =
+            CachedReleases::default().earlier(&Mutex::new(state), &pd2r, "pd2r-0.4.0-alpha.1");
 
         let ids: Vec<_> = earlier.iter().map(|m| m.release_id.as_str()).collect();
         assert_eq!(ids, ["pd2r-0.1.0-alpha"]);
@@ -1147,7 +1176,13 @@ mod earlier_tests {
             .put_cached("feed", &fixture("valid/feed.json"))
             .unwrap();
         let releases = CachedReleases::default();
-        releases.earlier(&mut state, &pd2r, "pd2r-0.4.0-alpha.1");
+        let old_sha = state
+            .cached_blob("manifest/pd2r/pd2r-0.1.0-alpha")
+            .unwrap()
+            .0;
+        releases
+            .cached_manifest(&mut state, &pd2r, "pd2r-0.1.0-alpha", &old_sha)
+            .unwrap();
         assert_eq!(releases.parsed().len(), 1);
 
         let state = Mutex::new(state);
@@ -1159,5 +1194,33 @@ mod earlier_tests {
             .cached_manifest(&mut state, &pd2r, id, &sha)
             .unwrap();
         assert_eq!(releases.parses.load(Ordering::Relaxed), 2);
+    }
+
+    /// #302: older manifests are parsed without the State lock and never kept.
+    #[test]
+    fn earlier_parses_outside_the_state_lock_and_keeps_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = StateStore::open(dir.path());
+        let pd2r = ProductId("pd2r".into());
+        let old = fixture("real/pd2r-0.1.0-alpha/release-manifest.json");
+        for n in 1..=3 {
+            let bytes = [old.as_slice(), &vec![b' '; n]].concat();
+            state
+                .put_cached(&format!("manifest/pd2r/old-{n}"), &bytes)
+                .unwrap();
+        }
+        let state = Arc::new(Mutex::new(state));
+        let probe = Arc::clone(&state);
+        let releases = CachedReleases {
+            on_parse: Some(Box::new(move || {
+                assert!(probe.try_lock().is_ok(), "parsed with State locked")
+            })),
+            ..Default::default()
+        };
+
+        let earlier = releases.earlier(&state, &pd2r, "pd2r-0.4.0-alpha.1");
+        assert_eq!(earlier.len(), 3);
+        assert_eq!(releases.parses.load(Ordering::Relaxed), 3);
+        assert!(releases.parsed().is_empty());
     }
 }

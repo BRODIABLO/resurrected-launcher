@@ -78,7 +78,7 @@ impl Releases for FixtureReleases {
     /// Every other published release of the product, like the cached manifests.
     fn earlier(
         &self,
-        _: &mut StateStore,
+        _: &Mutex<StateStore>,
         product: &ProductId,
         release_id: &str,
     ) -> Vec<ReleaseManifest> {
@@ -245,7 +245,7 @@ impl Releases for Shared {
     ) -> Result<Release, LauncherError> {
         self.0.installed(s, r)
     }
-    fn earlier(&self, s: &mut StateStore, p: &ProductId, id: &str) -> Vec<ReleaseManifest> {
+    fn earlier(&self, s: &Mutex<StateStore>, p: &ProductId, id: &str) -> Vec<ReleaseManifest> {
         self.0.earlier(s, p, id)
     }
 }
