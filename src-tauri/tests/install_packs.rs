@@ -1196,3 +1196,88 @@ fn a_hard_linked_player_file_grown_elsewhere_does_not_fail_the_update() {
         b"abc grown through the other name"
     );
 }
+
+fn set_mtime(path: &Path, t: std::time::SystemTime) {
+    let f = fs::File::options().write(true).open(path).unwrap();
+    f.set_modified(t).unwrap();
+}
+
+/// #300: the racy-time rule end to end. A file touched just now is reread and
+/// not recorded; once its time is older than the window, one inspection rereads
+/// it and refreshes the record, and the next reads nothing.
+#[test]
+fn a_touched_file_is_reread_until_it_settles_then_recorded() {
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    let root = rig.root(&r2);
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    download::record_fresh_files_in_this_thread(false);
+    let touched = [LAYOUT_ACT1, ART_ACT1].map(|rel| root.join(rel));
+    let now = std::time::SystemTime::now();
+    for p in &touched {
+        set_mtime(p, now);
+    }
+    let inspect = || reads(|| ops::inspect(&rig.env(&NoFaults), &update).unwrap()).1;
+    assert_eq!(inspect(), 2, "touched files are reread");
+    assert_eq!(inspect(), 2, "and not recorded while they are fresh");
+    for p in &touched {
+        set_mtime(p, now - std::time::Duration::from_secs(10));
+    }
+    assert_eq!(inspect(), 2, "settled: reread once, and recorded");
+    assert_eq!(inspect(), 0);
+    let (insp, read) = reads(|| ops::inspect_from_record(&rig.env(&NoFaults), &update).unwrap());
+    assert_eq!((read, insp.unwrap().plan.to_live.len()), (0, 1));
+}
+
+/// #300: a pre-click figure for an install with one edited file hashes just
+/// that file, and records it, so the next figure reads nothing.
+#[test]
+fn the_update_figure_hashes_only_files_changed_since_the_record() {
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    edit_loot_filter(&rig.root(&r2));
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    let figure = || reads(|| ops::inspect_from_record(&rig.env(&NoFaults), &update).unwrap());
+    let (insp, read) = figure();
+    assert!(insp.is_some());
+    assert_eq!(read, 1);
+    assert_eq!(figure().1, 0);
+}
+
+/// #300: recovery that cannot drop the record still reports its outcome, and the
+/// record it left describes the restored files: the next plan is the full-hash plan.
+#[cfg(windows)]
+#[test]
+fn recovery_that_cannot_drop_the_record_succeeds_and_the_record_stays_correct() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let rig = Rig::new();
+    let (_, m1) = rig.install(PACK_1);
+    let (r2, m2) = rig.packs(PACK_2);
+    let root = rig.root(&r2);
+    let update = rig.request(Update, &r2, &m2, Some(&m1));
+    let record = fs::read(record_path(&rig, &root)).unwrap();
+    let fault = FailAt {
+        boundary: Boundary::StagedMovedToLive,
+        point: FaultPoint::AfterEntry(0),
+    };
+    assert!(rig.run_with(&fault, &update).0.is_err());
+    fs::write(record_path(&rig, &root), record).unwrap();
+    // Opened with no sharing, so the delete fails.
+    let held = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(record_path(&rig, &root))
+        .unwrap();
+    let recovered = ops::recover(&rig.env(&NoFaults), rig.game.d2r(), &m2).unwrap();
+    assert_eq!(recovered, Recovery::RolledBack);
+    drop(held);
+    assert!(record_path(&rig, &root).exists());
+    let quick = ops::inspect(&rig.env(&NoFaults), &update).unwrap();
+    forget_record(&rig, &root);
+    let full = ops::inspect(&rig.env(&NoFaults), &update).unwrap();
+    assert_eq!(plan_of(&quick), plan_of(&full));
+    rig.run(&update).0.unwrap();
+    assert_eq!(tree(&root), release_tree(&r2));
+}

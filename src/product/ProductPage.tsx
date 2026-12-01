@@ -37,7 +37,8 @@ export type Tab = "overview" | "notes";
 
 /** Update download sizes, read at most once per API and key (product, location, installed and
  *  offered release) in a launcher session. The read plans only from the record of the installed
- *  files, so it hashes nothing and is refused (no figure) when there is no record (issue 300).
+ *  files: it reads file times, hashes only files that changed since the record, and is refused
+ *  (no figure) when there is no record (issue 300).
  *  A failed read is retried next time; the Update click still inspects afresh. */
 const updateSizes = new WeakMap<LauncherApi, Map<string, Promise<number | null>>>();
 function updateSize(api: LauncherApi, productId: string, key: string): Promise<number | null> {

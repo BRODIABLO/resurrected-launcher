@@ -97,16 +97,13 @@ impl InstalledRecordSink for Records<'_> {
 pub fn inspect(env: &Env, req: &Request) -> Result<Inspection, LauncherError> {
     let root = plan::product_root(req.d2r, req.release);
     if let Some(trusted) = plan::trusted_record(env.state, req)? {
-        return plan::inspect(env.state, req, &root, trusted);
+        return plan_and_refresh(env, req, &root, trusted);
     }
     // Held while files are read, so no operation moves one before the record is
     // written. Taken only when a record could be written: an inspection with a
     // record, or one for an install with no verified release here (Install,
     // Adopt), never blocks the player's click.
-    let can_remember = lock(env.state)?
-        .installed_release(&req.release.product_id)
-        .is_some_and(|r| r.verified && r.is_at(req.d2r));
-    let held = can_remember
+    let held = can_remember(env.state, req)?
         .then(|| WriteGuard::check(&root).ok())
         .flatten()
         .and_then(|g| OperationLock::try_existing(&g).map(|l| (g, l)));
@@ -121,13 +118,51 @@ pub fn inspect(env: &Env, req: &Request) -> Result<Inspection, LauncherError> {
 
 /// [`inspect`] only from the installed-file record: `None`, having read nothing,
 /// when there is no record to trust (#300). For figures shown before the player
-/// asks for the operation; writes nothing.
+/// asks for the operation: it reads file times and hashes only the files that
+/// changed since the record.
 pub fn inspect_from_record(env: &Env, req: &Request) -> Result<Option<Inspection>, LauncherError> {
     let root = plan::product_root(req.d2r, req.release);
     match plan::trusted_record(env.state, req)? {
-        Some(trusted) => plan::inspect(env.state, req, &root, trusted).map(Some),
+        Some(trusted) => plan_and_refresh(env, req, &root, trusted).map(Some),
         None => Ok(None),
     }
+}
+
+/// Plans from `trusted`, then records what it hashed anew (a file edited or
+/// touched, or one the racy-time rule left out), so the next plan reads only
+/// file times again.
+fn plan_and_refresh(
+    env: &Env,
+    req: &Request,
+    root: &Path,
+    trusted: Stamps,
+) -> Result<Inspection, LauncherError> {
+    let insp = plan::inspect(env.state, req, root, trusted.clone())?;
+    let new = (insp.files.iter()).any(|(k, v)| trusted.get(k) != Some(v));
+    if !new || !can_remember(env.state, req)? {
+        return Ok(insp);
+    }
+    let Ok(guard) = WriteGuard::check(root) else {
+        return Ok(insp);
+    };
+    // Files were read without the lock. Every operation drops the record before
+    // it moves a file, so the record we planned from, still in place under the
+    // lock with no journal pending, means no operation moved one since.
+    if let Some(_lock) = OperationLock::try_existing(&guard) {
+        let same = plan::trusted_record(env.state, req).ok().flatten() == Some(trusted);
+        if same && refuse_pending_journal(guard.root()).is_ok() {
+            remember(env.state, req, &insp.files);
+        }
+    }
+    Ok(insp)
+}
+
+/// Whether a record could be written for `req`: its product's installed release
+/// is verified and at `req`'s D2R location.
+fn can_remember(state: &Mutex<StateStore>, req: &Request) -> Result<bool, LauncherError> {
+    Ok(lock(state)?
+        .installed_release(&req.release.product_id)
+        .is_some_and(|r| r.verified && r.is_at(req.d2r)))
 }
 
 fn record_path(state: &Mutex<StateStore>, req: &Request) -> Result<PathBuf, LauncherError> {
@@ -518,8 +553,17 @@ pub fn recover(
     let recovery = transaction::recover(&root, &ctx)?;
     if recovery != Recovery::Nothing {
         // Already dropped before files moved; dropped again so no record outlives
-        // an interrupted operation, whatever dropped it (#300).
-        record::drop_record(&lock(env.state)?.file_record_path(&root))?;
+        // an interrupted operation (#300). Best effort: one left behind is still
+        // only a stamp-keyed cache. Rolled back, it describes the restored files
+        // (moved back with their times); rolled forward, it names the previous
+        // release, so it is not trusted.
+        let s = lock(env.state)?;
+        if let Err(e) = record::drop_record(&s.file_record_path(&root)) {
+            s.log(&format!(
+                "recovery could not drop the installed-file record: {}",
+                e.message
+            ));
+        }
     }
     Ok(recovery)
 }
