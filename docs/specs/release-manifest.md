@@ -27,7 +27,7 @@ A public static file, initially a GitHub release asset. It says which products e
 | `availability` | `available` requires `recommended`. `upcoming` must not carry `recommended` (no artifacts). |
 | `recommended.release_id` | Immutable release identity, same character rules as `product_id`. |
 | `recommended.manifest_url` | An HTTPS URL as defined below. |
-| `recommended.manifest_size`, `manifest_sha256` | Required, non-zero, not a placeholder. `manifest_size` is at most 8 MiB (`MAX_MANIFEST_SIZE`), checked before anything is fetched. The downloader verifies the manifest bytes against them. |
+| `recommended.manifest_size`, `manifest_sha256` | Required, non-zero, not a placeholder. `manifest_size` is at most 64 MiB (`MAX_MANIFEST_SIZE`), checked before anything is fetched. A schema-3 manifest is at most 8 MiB (`MAX_SCHEMA3_MANIFEST_SIZE`), checked on the downloaded bytes, where its schema is known: that one product fails with `metadata_invalid`. Launchers up to 0.1.9 refuse any `manifest_size` above 8 MiB and show a generic error for every product until they self-update: "release information couldn't be read" on 0.1.7 to 0.1.9, "Offline" on 0.1.2 to 0.1.6 ([release-packs.md](release-packs.md#what-an-old-launcher-does)). The downloader verifies the manifest bytes against them. |
 
 **HTTPS URLs** (every URL in both documents): `https://` followed by a public DNS host name, meaning at least one dot and only letters, digits, `-` and `.`. User info, explicit ports, IP literals, `localhost`/`*.localhost`, whitespace and control characters are rejected. The path may not contain a `.` or `..` segment or `%2e` in any case.
 
@@ -45,7 +45,7 @@ One per release, published as a durable public asset next to the archive. See `f
 
 | Field | Rule |
 | --- | --- |
-| `schema_version` | `3` or `4` (see [release-packs.md](release-packs.md); read by launchers after 0.1.9). Higher: "a launcher update is required" (`launcher_update_required`). Lower or `schemaVersion` (schema 2): `metadata_invalid`. |
+| `schema_version` | `3` or `4` (see [release-packs.md](release-packs.md); read by launchers from 0.2.0). Higher: "a launcher update is required" (`launcher_update_required`). Lower or `schemaVersion` (schema 2): `metadata_invalid`. |
 | `product_id`, `release_id` | As in the feed. The manifest must match the feed entry that pointed to it. |
 | `display_version` | Non-empty text shown to players. |
 | `release_date` | `YYYY-MM-DD`. |

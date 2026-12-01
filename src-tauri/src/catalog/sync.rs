@@ -108,7 +108,7 @@ pub fn fetch(
         if cached(&identity).is_some_and(|sha| sha == pointer.manifest_sha256) {
             continue;
         }
-        // manifest_size is capped by Feed::parse (MAX_MANIFEST_SIZE).
+        // manifest_size is capped by Feed::parse (MAX_MANIFEST_SIZE), schema 3 by parse.
         let expect = Expect::Exact {
             size: pointer.manifest_size,
             sha256: &pointer.manifest_sha256,

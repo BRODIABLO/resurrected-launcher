@@ -21,7 +21,10 @@ mod sync;
 
 pub(crate) use check::https as public_https;
 pub use error::CatalogError;
-pub use feed::{Availability, Feed, FeedProduct, ReleasePointer, MAX_MANIFEST_SIZE};
+pub use feed::{
+    old_launcher_size_note, Availability, Feed, FeedProduct, ReleasePointer, MAX_MANIFEST_SIZE,
+    MAX_SCHEMA3_MANIFEST_SIZE,
+};
 pub use manifest::{
     Archive, ArchiveFormat, Compatibility, GameBuild, LoaderBuild, Ownership, Pack, Platform,
     ReleaseManifest, ReleaseStatus, Saves, Setting,

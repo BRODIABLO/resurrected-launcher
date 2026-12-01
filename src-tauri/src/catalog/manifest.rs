@@ -202,8 +202,11 @@ pub struct ReleaseManifest {
 impl ReleaseManifest {
     /// Parses and validates manifest bytes for this launcher version.
     pub fn parse(bytes: &[u8]) -> Result<Self, CatalogError> {
-        check::parse::<RawManifest>(bytes, super::MANIFEST_SCHEMA_VERSIONS)?
-            .validate(env!("CARGO_PKG_VERSION"))
+        let raw = check::parse::<RawManifest>(bytes, super::MANIFEST_SCHEMA_VERSIONS)?;
+        if raw.schema_version != 4 && bytes.len() as u64 > super::MAX_SCHEMA3_MANIFEST_SIZE {
+            return Err(invalid("manifest", "larger than the 8 MiB manifest limit"));
+        }
+        raw.validate(env!("CARGO_PKG_VERSION"))
     }
 
     /// The mod folder name the game is launched with (`-mod <folder>`).

@@ -78,7 +78,7 @@ impl Releases for FixtureReleases {
     /// Every other published release of the product, like the cached manifests.
     fn earlier(
         &self,
-        _: &mut StateStore,
+        _: &Mutex<StateStore>,
         product: &ProductId,
         release_id: &str,
     ) -> Vec<ReleaseManifest> {
@@ -245,7 +245,7 @@ impl Releases for Shared {
     ) -> Result<Release, LauncherError> {
         self.0.installed(s, r)
     }
-    fn earlier(&self, s: &mut StateStore, p: &ProductId, id: &str) -> Vec<ReleaseManifest> {
+    fn earlier(&self, s: &Mutex<StateStore>, p: &ProductId, id: &str) -> Vec<ReleaseManifest> {
         self.0.earlier(s, p, id)
     }
 }
@@ -793,7 +793,7 @@ fn cached_release_metadata_drives_inspection_and_fails_closed_when_missing() {
     let (webview, _, _, _) = mount(launcher(
         dir.path(),
         game.d2r(),
-        Box::new(CachedReleases),
+        Box::new(CachedReleases::default()),
         &server,
     ));
     let inspect = |product: &str| {
@@ -1079,7 +1079,7 @@ fn offline_with_no_catalog_reports_nothing_to_offer() {
     let (webview, _, _, _) = mount(launcher(
         dir.path(),
         game.d2r(),
-        Box::new(CachedReleases),
+        Box::new(CachedReleases::default()),
         &server,
     ));
     let launcher = webview.state::<Arc<Launcher>>();

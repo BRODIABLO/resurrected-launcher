@@ -31,7 +31,7 @@ The packager must refuse to produce or publish a manifest that the launcher woul
 - No absolute, drive, `..`, Windows-reserved, trailing dot/space or case-duplicate paths; nothing under a file.
 - `archive.file_count`/`total_size` match `files`, and the 7z's actual entry list matches `files` + `empty_dirs` exactly.
 - No command, script, hook or argument keys.
-- The manifest is at most 8 MiB and the feed at most 1 MiB.
+- The manifest is at most 8 MiB (schema 3) or 64 MiB (schema 4), and the feed at most 1 MiB. A schema-4 manifest above 8 MiB is allowed. Optionally print a non-failing warning: launchers up to 0.1.9 show a generic error for every product until they self-update ("release information couldn't be read" on 0.1.7 to 0.1.9, "Offline" on 0.1.2 to 0.1.6) ([release-packs.md](../specs/release-packs.md#not-established--risks)).
 - `--incomplete` builds are never published to the recommended track.
 
 ### `validate-release`
@@ -66,9 +66,9 @@ For [synpoox/d2rAI-toolkit#352](https://github.com/synpoox/d2rAI-toolkit/issues/
 
 1. Legacy mode stays exactly as above (schema 3, required `archive`). Pack mode writes `schema_version: 4` for the manifest only; the feed stays `schema_version: 3`. `CATALOG_SCHEMA` currently covers both documents and must split.
 2. Every file gets `pack`: the index of its pack in `packs`. Each pack is `{name, content_id, archive: {url, format: "7z", size, sha256, file_count, total_size}}`; `content_id` per the spec's byte-exact canonicalization; the asset is named `pack-<content_id>.7z`. The complete `archive` is optional.
-3. Archive size: a configurable limit, 1 GiB by default, always below 2 GiB; split oversized groups deterministically. The manifest stays at most 8 MiB, so prefer compact JSON for large products.
+3. Archive size: a configurable limit, 1 GiB by default, always below 2 GiB; split oversized groups deterministically. The manifest stays at most 64 MiB, so prefer compact JSON for large products.
 4. Reuse an earlier pack (same `content_id` and `install_root`) by copying its `archive` object verbatim after verifying the asset's size and SHA-256; never re-upload, overwrite or delete a referenced asset; rebuild under the current tag only from verified inputs.
-5. Do not publish a schema-4 manifest until a launcher that reads it has shipped and the owner approves. Publication order and old-launcher behavior: the spec's "Versioning and old launchers".
+5. Write `min_launcher_version` of at least `0.2.0`, the first launcher that reads schema 4. Do not publish a schema-4 manifest until that launcher has shipped and the owner approves. Publication order and old-launcher behavior: the spec's "Versioning and old launchers".
 
 ## Not established
 
