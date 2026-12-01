@@ -1,6 +1,6 @@
 # Release manifest schema 4: content-addressed packs
 
-Status: contract only, agreed before either side implements it. Launcher: [#295](https://github.com/synpoox/resurrected-launcher/issues/295). Packager: [synpoox/d2rAI-toolkit#352](https://github.com/synpoox/d2rAI-toolkit/issues/352). Product: [synpoox/pd2-resurrected#2427](https://github.com/synpoox/pd2-resurrected/issues/2427). Shared fixtures and the reference implementation of the content identity: [`fixtures/catalog/packs/`](../../fixtures/catalog/packs/README.md).
+Status: implemented in launcher 0.2.0. Launcher: [#295](https://github.com/synpoox/resurrected-launcher/issues/295). Packager: [synpoox/d2rAI-toolkit#352](https://github.com/synpoox/d2rAI-toolkit/issues/352). Product: [synpoox/pd2-resurrected#2427](https://github.com/synpoox/pd2-resurrected/issues/2427). Shared fixtures and the reference implementation of the content identity: [`fixtures/catalog/packs/`](../../fixtures/catalog/packs/README.md).
 
 Schema 4 splits a release's payload into packs: 7z archives that each hold a fixed set of the release's files, so an update or repair downloads only the packs whose files it needs, and an unchanged pack is reused across releases by URL. Everything not stated here is as in [schema 3](release-manifest.md).
 
