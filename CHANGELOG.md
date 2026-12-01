@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0
+
+Updates and repairs download only what changed.
+
+### New
+
+- Updates and repairs download only the parts of a release that changed, not the whole release. The launcher shows how much an install, update or repair will download. (#297)
+
+### Changed
+
+- Updates start much faster on an unchanged install, and an available update shows how much it will download before you click Update. (#301)
+- Very large mod releases can now be downloaded. (#303)
+
 ## 0.1.9
 
 Safer updates across a save break, and a tray menu fix.
