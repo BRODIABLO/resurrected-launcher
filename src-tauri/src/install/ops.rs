@@ -238,9 +238,9 @@ impl Steps for OpSteps<'_> {
         }
         let m = self.req.release;
         let packs = &self.insp.packs;
+        let injector = self.env.injector;
         match b {
             Boundary::DownloadComplete if m.packs.is_empty() => {
-                let injector = self.env.injector;
                 let archive = m.archive.as_ref().ok_or_else(|| {
                     LauncherError::new(ErrorCode::Internal, "the release has no archive")
                 })?;
@@ -254,7 +254,6 @@ impl Steps for OpSteps<'_> {
             // Schema 4: only the planned packs, one after another, never the complete
             // archive. Progress counts their bytes together.
             Boundary::DownloadComplete => {
-                let injector = self.env.injector;
                 let total: u64 = packs.iter().map(|&i| m.packs[i].archive.size).sum();
                 // Bound the cache to this plan: drop packs of other releases or
                 // earlier attempts, keep the verified ones this plan reuses.
@@ -302,14 +301,28 @@ impl Steps for OpSteps<'_> {
                 }
                 Ok(())
             }
-            Boundary::Staged if m.packs.is_empty() => extract(self.env.seven_zip, m, &tx, cancel),
+            Boundary::Staged if m.packs.is_empty() => {
+                extract(self.env.seven_zip, m, &tx, cancel, &mut |d, t| {
+                    injector.bytes(d, t)
+                })
+            }
             Boundary::Staged => {
                 let clean = self.req.kind == OperationKind::CleanInstall;
                 let local = clean.then_some(paths.root.as_path());
-                extract_packs(self.env.seven_zip, m, packs, &tx, local, cancel)
+                let mut unpacked = |d, t| injector.bytes(d, t);
+                extract_packs(
+                    self.env.seven_zip,
+                    m,
+                    packs,
+                    &tx,
+                    local,
+                    cancel,
+                    &mut unpacked,
+                )
             }
             Boundary::StagedInventoryVerified => {
-                verify_staging(&tx, &staged_inventory(self.req, packs)?, cancel)?;
+                let inventory = staged_inventory(self.req, packs)?;
+                verify_staging(&tx, &inventory, cancel, &mut |d, t| injector.files(d, t))?;
                 // Recheck preservation right before the first live mutation; a file
                 // unchanged since the first inspection, by size and time, is not reread.
                 let trusted = if self.req.kind == OperationKind::Repair {
@@ -365,15 +378,10 @@ impl Steps for OpSteps<'_> {
                     }
                 }
                 let expect = &self.insp.expect;
-                if kind != OperationKind::Repair {
-                    plan::verify_live(&paths.root, expect, &mut files, &mut |_| {})?;
-                } else {
-                    // Repair reports files checked.
-                    let (injector, total) = (self.env.injector, expect.len() as u64);
-                    let mut progress = |done| injector.files(done, total);
-                    plan::verify_live(&paths.root, expect, &mut files, &mut progress)?;
-                    injector.files(total, total);
-                }
+                let total = expect.len() as u64;
+                let mut progress = |done| injector.files(done, total);
+                plan::verify_live(&paths.root, expect, &mut files, &mut progress)?;
+                injector.files(total, total);
                 self.live = files.seen;
 
                 Ok(())

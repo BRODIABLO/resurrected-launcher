@@ -591,7 +591,9 @@ fn install_command_installs_the_recommended_release_with_progress_events() {
 
     let events = rig.progress_events();
     let phases: Vec<Phase> = events.iter().map(|e| e.phase).collect();
-    let bytes: Vec<_> = events.iter().filter(|e| e.bytes_done.is_some()).collect();
+    let bytes: Vec<_> = (events.iter())
+        .filter(|e| e.bytes_done.is_some() && e.phase == Phase::Downloading)
+        .collect();
     let last = bytes.last().expect("byte progress while downloading");
     assert_eq!(last.phase, Phase::Downloading);
     assert_eq!(last.bytes_done, last.bytes_total, "the final count is sent");
@@ -599,7 +601,7 @@ fn install_command_installs_the_recommended_release_with_progress_events() {
         last.bytes_total,
         Some(r1.manifest.archive.as_ref().unwrap().size)
     );
-    assert!(events.iter().all(|e| e.files_done.is_none()));
+    // Each later step's own counts: install_and_update_report_each_step_with_its_own_counts.
     for p in [
         Phase::Planning,
         Phase::Downloading,
@@ -1377,6 +1379,67 @@ fn update_command_needs_acknowledgement_only_for_a_save_breaking_release() {
     let outcome = rig.run("update", ack);
     assert_eq!(outcome["status"], "succeeded", "{outcome}");
     assert_eq!(rig.state().installed.unwrap().release_id, PD2R_3);
+}
+
+/// #307: every step announces its phase before its work starts, and a count only
+/// ever belongs to the step that reported it, so a finished download's bytes never
+/// stand in for unpacking, checking or moving files.
+fn assert_steps_report_their_own_counts(events: &[ProgressEvent]) {
+    let mut phases = Vec::new();
+    for e in events {
+        if phases.last() != Some(&e.phase) {
+            assert!(
+                e.bytes_done.is_none() && e.files_done.is_none(),
+                "{:?} starts without counts: {e:?}",
+                e.phase
+            );
+            phases.push(e.phase);
+        }
+        if e.bytes_done.is_some() {
+            assert!(
+                matches!(e.phase, Phase::Downloading | Phase::Extracting),
+                "{e:?}"
+            );
+        }
+        if e.files_done.is_some() {
+            assert!(
+                matches!(e.phase, Phase::Verifying | Phase::Activating),
+                "{e:?}"
+            );
+            assert!(e.files_done <= e.files_total, "{e:?}");
+        }
+    }
+    use Phase::*;
+    let want = [
+        Planning,
+        Downloading,
+        Extracting,
+        Verifying,
+        Activating,
+        Verifying,
+        Committing,
+        CleaningUp,
+    ];
+    assert_eq!(phases, want);
+    // Checking the unpacked files, moving them and checking them live each end on
+    // a full count.
+    let finals: Vec<_> = (events.windows(2))
+        .filter(|w| w[0].phase != w[1].phase && w[0].files_total.is_some())
+        .map(|w| (w[0].phase, w[0].files_done == w[0].files_total))
+        .collect();
+    assert!(finals.len() >= 3, "{finals:?}");
+    assert!(finals.iter().all(|f| f.1), "{finals:?}");
+}
+
+#[test]
+fn install_and_update_report_each_step_with_its_own_counts() {
+    let rig = Rig::new();
+    rig.progress_events();
+    rig.install(PD2R_1);
+    assert_steps_report_their_own_counts(&rig.progress_events());
+    rig.publish(PD2R_2);
+    assert_eq!(rig.run("update", json!({}))["status"], "succeeded");
+    assert_steps_report_their_own_counts(&rig.progress_events());
 }
 
 #[test]

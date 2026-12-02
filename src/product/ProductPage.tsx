@@ -531,6 +531,18 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
   };
   const problem = state.catalog.status === "failed" ? catalogProblemText(state.catalog.error, product.short) : null;
   const opVerb = state.running === "update" ? "Updating to" : "Downloading";
+  const step = last?.phase;
+  /** The files counted by the running step, if it reports them (#307). */
+  const fileCount = (verb: string) =>
+    stats.filesDone !== null && stats.filesTotal !== null
+      ? `${verb} ${formatCount(stats.filesDone)} of ${formatCount(stats.filesTotal)} files`
+      : null;
+  /** Final application after the record is committed: nothing is left to cancel. */
+  const finishing = step === "committing" || step === "cleaning_up";
+
+  const finishingBar = (compact: boolean) => (
+    <Progress compact={compact} label="Finishing up" percent={null} detail="Almost done · too late to cancel" cancelLabel="Cancel" />
+  );
 
   /** The action row; `compact` is the Patch Notes top-left version (main action only). */
   const actions = (compact: boolean): ReactNode => {
@@ -592,22 +604,25 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
           </>
         );
       }
-      case "downloading":
-        return (
-          <Progress
-            compact={compact}
-            label={`${opVerb} ${offered ?? product.short}`}
-            percent={percent}
-            detail={sizeDetail()}
-            cancelLabel="Cancel"
-            {...cancelProps}
-          />
-        );
+      case "downloading": {
+        // Unpacking and checking happen before anything in the game folder changes (#307).
+        const unchanged = "Your game folder hasn't changed yet";
+        const [label, detail] =
+          step === "extracting"
+            ? [`Unpacking ${offered ?? product.short}`, unchanged]
+            : step === "verifying"
+              ? [`Checking ${offered ?? product.short}`, fileCount("Checked") ?? unchanged]
+              : [`${opVerb} ${offered ?? product.short}`, sizeDetail()];
+        return <Progress compact={compact} label={label} percent={percent} detail={detail} cancelLabel="Cancel" {...cancelProps} />;
+      }
       case "applying":
+        if (finishing) return finishingBar(compact);
         return (
           <Progress
             compact={compact}
-            label={state.running === "uninstall" ? "Removing files" : "Installing files"}
+            label={
+              step === "verifying" ? "Checking installed files" : state.running === "uninstall" ? "Removing files" : "Installing files"
+            }
             percent={percent}
             detail="Cancelling now waits until it's safe to stop, or rolls back"
             cancelLabel="Cancel safely"
@@ -626,10 +641,11 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
           />
         );
       case "repair": {
+        if (finishing) return finishingBar(compact);
         const parts: string[] = [];
-        if (stats.filesDone !== null && stats.filesTotal !== null) {
-          parts.push(`Checked ${formatCount(stats.filesDone)} of ${formatCount(stats.filesTotal)} files`);
-        }
+        const counted =
+          step === "verifying" ? fileCount("Checked") : step === "activating" ? fileCount("Moved") : step === "extracting" ? "Unpacking files" : null;
+        if (counted) parts.push(counted);
         if (opInspection) parts.push(`${formatCount(opInspection.files_replaced_or_removed)} to restore`);
         if (opInspection && opInspection.download_bytes > 0) parts.push(`${formatBytes(opInspection.download_bytes)} to download`);
         parts.push("saves and edited filters are kept");

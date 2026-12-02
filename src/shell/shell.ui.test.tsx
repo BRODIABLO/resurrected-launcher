@@ -8,7 +8,7 @@ import { createFixtureApi, sceneByKey, type FixtureApi } from "../api/fixtures";
 import { resetSaveBreakingAcks } from "../product/saveAck";
 import { ProductPage, seenKey } from "../product/ProductPage";
 import { productById } from "../products";
-import type { NewsState } from "../api/types";
+import type { NewsState, ProgressEvent } from "../api/types";
 import { ToastProvider } from "../ui/Toast";
 import { BRANDING } from "./branding";
 import { LAST_PRODUCT_KEY, Shell } from "./Shell";
@@ -905,6 +905,56 @@ describe("journey states", () => {
     expect(screen.getByText(/552 MB of 1\.2 GB · 12 MB\/s · about \d+ s left/)).toBeTruthy();
     await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
     expect(names(api!)).toContain("cancelOperation");
+  });
+
+  // issue 307: a finished download's 100% and byte count never stand in for the step after it.
+  it("each step after the download shows its own measure, or an indeterminate bar", async () => {
+    const { api } = mount("downloading");
+    await screen.findByText(/Downloading alpha 0\.4\.2/);
+    const at = (phase: ProgressEvent["phase"], over: Partial<ProgressEvent> = {}): ProgressEvent => ({
+      product_id: "pd2r",
+      kind: "install",
+      phase,
+      boundary: null,
+      bytes_done: null,
+      bytes_total: null,
+      files_done: null,
+      files_total: null,
+      ...over,
+    });
+    const emit = (e: ProgressEvent) => act(async () => api.emitProgress(e));
+    const bar = () => screen.getByRole("progressbar");
+    await emit(at("downloading", { bytes_done: 1000, bytes_total: 1000 }));
+    expect(bar().getAttribute("aria-valuenow")).toBe("100");
+
+    await emit(at("extracting", { boundary: "download_complete" }));
+    expect(screen.getByText("Unpacking alpha 0.4.2")).toBeTruthy();
+    expect(screen.queryByText(/100%|of 1000 B/)).toBeNull();
+    expect(bar().getAttribute("aria-valuenow")).toBeNull();
+    expect(document.querySelector(".fill.indeterminate")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+
+    await emit(at("extracting", { boundary: "download_complete", bytes_done: 250, bytes_total: 1000 }));
+    expect(bar().getAttribute("aria-valuenow")).toBe("25");
+    expect(document.querySelector(".fill.indeterminate")).toBeNull();
+
+    await emit(at("verifying", { boundary: "staged", files_done: 3, files_total: 4 }));
+    expect(screen.getByText("Checking alpha 0.4.2")).toBeTruthy();
+    expect(screen.getByText("Checked 3 of 4 files")).toBeTruthy();
+
+    await emit(at("activating", { boundary: "staged_inventory_verified" }));
+    expect(screen.getByText("Installing files")).toBeTruthy();
+    expect(bar().getAttribute("aria-valuenow")).toBeNull();
+    await emit(at("activating", { boundary: "live_moved_to_backup", files_done: 1, files_total: 4 }));
+    expect(bar().getAttribute("aria-valuenow")).toBe("25");
+
+    await emit(at("verifying", { boundary: "staged_moved_to_live", files_done: 2, files_total: 4 }));
+    expect(screen.getByText("Checking installed files")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel safely" })).toBeTruthy();
+
+    await emit(at("cleaning_up", { boundary: "installed_record_committed" }));
+    expect(screen.getByText("Finishing up")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("repair shows files checked and to restore", async () => {

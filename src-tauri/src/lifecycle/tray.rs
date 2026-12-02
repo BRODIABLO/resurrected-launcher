@@ -92,11 +92,13 @@ fn short_name(product: &ProductId) -> String {
     product.0.to_uppercase()
 }
 
-/// Download %; phases after the download count as a full bar.
+/// The running step's measured % (#307); a step without one shows an empty bar
+/// before the download ends and a full one after it.
 fn percent(p: &ProgressEvent) -> u8 {
-    match (p.bytes_done, p.bytes_total, p.phase) {
-        (Some(done), Some(total), _) if total > 0 => (done.min(total) * 100 / total) as u8,
-        (_, _, Phase::Planning | Phase::Downloading) => 0,
+    let counted = (p.files_done.zip(p.files_total)).or(p.bytes_done.zip(p.bytes_total));
+    match (counted, p.phase) {
+        (Some((done, total)), _) if total > 0 => (done.min(total) * 100 / total) as u8,
+        (_, Phase::Planning | Phase::Downloading) => 0,
         _ => 100,
     }
 }

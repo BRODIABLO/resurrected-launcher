@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Inspection, ProgressEvent } from "../api/types";
+import type { Inspection, ProductState, ProgressEvent } from "../api/types";
 import { formatBytes, formatTimeLeft, operationFailureText, patchVersion, relativeDate, releaseLabel, startedAgo, statusTag } from "./format";
-import { badgeOf, existingOf, hasNotice } from "./journey";
+import { badgeOf, existingOf, hasNotice, journeyOf } from "./journey";
 import { heading, MAX_LIST_DEPTH, MAX_NOTES_CHARS, parseBlocks, parseInline, parseNotes } from "./notesMarkdown";
 import { progressStats, type Sample } from "./stats";
 
@@ -52,6 +52,31 @@ describe("progressStats", () => {
     const s = progressStats([{ at: 0, event: ev({ kind: "repair", phase: "verifying", files_done: 50, files_total: 200 }) }]);
     expect(s).toMatchObject({ percent: 25, filesDone: 50, filesTotal: 200, speed: null });
   });
+
+  // issue 307: the download's counts end with the download.
+  it("a new step without counts has no percent, size or speed", () => {
+    const s = progressStats([
+      { at: 0, event: ev({ bytes_done: 1000 * MB, bytes_total: 1000 * MB }) },
+      { at: 1000, event: ev({ phase: "extracting", boundary: "download_complete" }) },
+    ]);
+    expect(s).toMatchObject({ percent: null, bytesDone: null, bytesTotal: null, speed: null, secondsLeft: null });
+  });
+
+  it("unpacking reports its own bytes, with no speed or time left", () => {
+    const s = progressStats([
+      { at: 0, event: ev({ bytes_done: 1000 * MB, bytes_total: 1000 * MB }) },
+      { at: 1000, event: ev({ phase: "extracting", bytes_done: 100 * MB, bytes_total: 1000 * MB }) },
+    ]);
+    expect(s).toMatchObject({ percent: 10, speed: null, secondsLeft: null });
+  });
+
+  it("files counted by an earlier step never show in a later one", () => {
+    const s = progressStats([
+      { at: 0, event: ev({ phase: "verifying", files_done: 4, files_total: 4 }) },
+      { at: 10, event: ev({ phase: "activating" }) },
+    ]);
+    expect(s).toMatchObject({ percent: null, filesDone: null, filesTotal: null });
+  });
 });
 
 describe("format", () => {
@@ -95,6 +120,14 @@ describe("operationFailureText", () => {
 });
 
 describe("journey", () => {
+  // issue 307: checking files after they moved is still final application; before, it is not.
+  it("verifying is final application only once files have moved", () => {
+    const state = { running: "install", cancelling: false } as unknown as ProductState;
+    expect(journeyOf(state, ev({ phase: "verifying", boundary: "staged" }))).toBe("downloading");
+    expect(journeyOf(state, ev({ phase: "verifying", boundary: "staged_moved_to_live" }))).toBe("applying");
+    expect(journeyOf(state, ev({ phase: "extracting", boundary: "download_complete" }))).toBe("downloading");
+  });
+
   it("badges: % while busy, ↑ update, ● running, ! error", () => {
     expect(badgeOf("downloading", 52)).toEqual({ kind: "progress", text: "52%" });
     expect(badgeOf("update", null)).toEqual({ kind: "update" });

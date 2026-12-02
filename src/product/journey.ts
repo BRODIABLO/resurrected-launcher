@@ -20,6 +20,8 @@ export type Journey =
   | "offline-empty";
 
 const APPLYING: ProgressEvent["phase"][] = ["activating", "committing", "cleaning_up", "recovering"];
+/** Boundaries after which files have left the live folder: checking them then is still final application (#307). */
+const MOVED = ["live_moved_to_backup", "clean_install_backup_made", "staged_moved_to_live", "player_files_carried_forward"];
 
 /** Derives the journey state from `ProductState` and the latest `ProgressEvent`. */
 export function journeyOf(state: ProductState, progress: ProgressEvent | null): Journey {
@@ -28,6 +30,7 @@ export function journeyOf(state: ProductState, progress: ProgressEvent | null): 
     if (state.running === "repair") return "repair";
     if (state.running === "uninstall") return "applying";
     if (progress && APPLYING.includes(progress.phase)) return "applying";
+    if (progress?.phase === "verifying" && MOVED.includes(progress.boundary ?? "")) return "applying";
     return "downloading";
   }
   const offline = state.catalog.status === "failed";

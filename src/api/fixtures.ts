@@ -275,6 +275,31 @@ export const SCENES: readonly Scene[] = [
     progressAtEnd: true,
     progress: [progress("install", "downloading", [1.2 * GB, 1.2 * GB]), progress("install", "activating", null)],
   }),
+  // issue 307: after the download, each step shows its own measure, never the download's 100%.
+  scene({
+    key: "unpacking",
+    label: "Unpacking after download",
+    state: base({ ...notInstalled, running: "install" }),
+    notes: [r("0.4.2", 3, NOTES_042)],
+    progressAtEnd: true,
+    progress: [progress("install", "downloading", [1.2 * GB, 1.2 * GB]), progress("install", "extracting", [0.5 * GB, 1.2 * GB])],
+  }),
+  scene({
+    key: "checking",
+    label: "Checking unpacked files",
+    state: base({ ...notInstalled, running: "install" }),
+    notes: [r("0.4.2", 3, NOTES_042)],
+    progressAtEnd: true,
+    progress: [progress("install", "extracting", [1.2 * GB, 1.2 * GB]), progress("install", "verifying", null, [12_480, 29_756])],
+  }),
+  scene({
+    key: "finishing",
+    label: "Finishing up",
+    state: base({ ...notInstalled, running: "install" }),
+    notes: [r("0.4.2", 3, NOTES_042)],
+    progressAtEnd: true,
+    progress: [progress("install", "activating", null, [29_756, 29_756]), progress("install", "cleaning_up", null)],
+  }),
   scene({
     key: "cancelling",
     label: "Safe stop",

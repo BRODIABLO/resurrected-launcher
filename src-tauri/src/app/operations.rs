@@ -762,6 +762,8 @@ struct Progress<F> {
     product_id: ProductId,
     kind: OperationKind,
     reached: Mutex<Option<Boundary>>,
+    /// The phase of the step running, which counts are reported in (#307).
+    phase: Mutex<Phase>,
     /// When a count was last emitted, for [`COUNT_INTERVAL`].
     counted: Mutex<Option<Instant>>,
     emit: F,
@@ -773,6 +775,7 @@ impl<F: Fn(ProgressEvent)> Progress<F> {
             product_id,
             kind,
             reached: Mutex::new(None),
+            phase: Mutex::new(Phase::Planning),
             counted: Mutex::new(None),
             emit,
         }
@@ -791,12 +794,13 @@ impl<F: Fn(ProgressEvent)> Progress<F> {
         }
     }
 
-    /// Emits `(done, total)` as bytes or files, rate-limited except the final one.
-    fn count(&self, phase: Phase, done: u64, total: u64, files: bool) {
-        let boundary = match self.reached.lock() {
-            Ok(r) => *r,
-            Err(_) => return,
+    /// Emits `(done, total)` as bytes or files of the running step's phase,
+    /// rate-limited except the final one.
+    fn count(&self, done: u64, total: u64, files: bool) {
+        let (Ok(boundary), Ok(phase)) = (self.reached.lock(), self.phase.lock()) else {
+            return;
         };
+        let (boundary, phase) = (*boundary, *phase);
         let Ok(mut counted) = self.counted.lock() else {
             return;
         };
@@ -841,7 +845,16 @@ impl<F: Fn(ProgressEvent) + Send + Sync> FaultInjector for Progress<F> {
             return Ok(());
         };
         match point {
-            FaultPoint::BeforeStep => (self.emit)(self.event(phase(b), *reached)),
+            FaultPoint::BeforeStep => {
+                if let Ok(mut current) = self.phase.lock() {
+                    *current = phase(b);
+                }
+                // A new step's first count is never held back by the last step's.
+                if let Ok(mut counted) = self.counted.lock() {
+                    *counted = None;
+                }
+                (self.emit)(self.event(phase(b), *reached))
+            }
             FaultPoint::AfterStep => *reached = Some(b),
             _ => {}
         }
@@ -849,11 +862,11 @@ impl<F: Fn(ProgressEvent) + Send + Sync> FaultInjector for Progress<F> {
     }
 
     fn bytes(&self, done: u64, total: u64) {
-        self.count(Phase::Downloading, done, total, false)
+        self.count(done, total, false)
     }
 
     fn files(&self, done: u64, total: u64) {
-        self.count(Phase::Verifying, done, total, true)
+        self.count(done, total, true)
     }
 }
 

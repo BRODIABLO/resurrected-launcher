@@ -33,7 +33,8 @@ const SAVE: &str = "save/Hero.d2s";
 
 type Tree = BTreeMap<String, Option<Vec<u8>>>;
 
-/// Records the last download progress the operation reported.
+/// Records the last byte progress the operation reported (unpacking ends on the
+/// same total as the download: the packs' bytes).
 #[derive(Default)]
 struct Progress(Mutex<Option<(u64, u64)>>);
 

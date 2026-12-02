@@ -309,6 +309,27 @@
   background: repeating-linear-gradient(90deg, var(--button) 0 12px, var(--button-hover) 12px 24px);
 }
 
+/* No measure yet (#307): an opaque segment sweeps the track; transform only. */
+.track {
+  overflow: hidden;
+}
+
+.fill.indeterminate {
+  width: 30%;
+  clip-path: none;
+  transition: none;
+  animation: sweep 1.4s var(--ease-standard) infinite;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
 .progress-bottom {
   display: flex;
   justify-content: space-between;
@@ -864,4 +885,12 @@
 
 .act .progress .btn.ghost {
   min-height: 32px;
+}
+
+/* Without motion, an unmeasured step shows a full striped bar, never a partial one. */
+@media (prefers-reduced-motion: reduce) {
+  .fill.indeterminate {
+    width: 100%;
+    background: repeating-linear-gradient(90deg, var(--button) 0 12px, var(--button-hover) 12px 24px);
+  }
 }

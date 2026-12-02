@@ -225,10 +225,11 @@ export interface ProgressEvent {
   kind: OperationKind;
   phase: Phase;
   boundary: string | null;
-  /** Filled while downloading, at most 10 events per second plus the final one. */
+  /** Measured work of `phase`, at most 10 events per second plus the final one; none when the phase
+   *  just started or has no measure. Bytes downloaded (`downloading`) or unpacked (`extracting`). */
   bytes_done: number | null;
   bytes_total: number | null;
-  /** Filled while Repair verifies. */
+  /** Files hashed (`verifying`) or moved (`activating`, `recovering`). */
   files_done: number | null;
   files_total: number | null;
 }
