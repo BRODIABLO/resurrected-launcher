@@ -1,0 +1,30 @@
+[
+  {
+    "name": "zero-byte-file",
+    "content_id": "52fcb1a89fd2ebb3ea65b425813a18818aab165a59861434255eb895fbffb925",
+    "utf8_json": "{\"schema_version\":1,\"files\":[{\"path\":\"empty.json\",\"size\":0,\"sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}]}\n",
+    "size": 138,
+    "sha256": "0fa503e0a178fc9b31a334d0e9377b238ea025d26d4d44b60cc9dcfe82d0dfa4"
+  },
+  {
+    "name": "non-ascii-utf8-not-utf16-order",
+    "content_id": "af185479f052019c2168f2be182ec331d828c4bdd0f839051838f3c6b7c83977",
+    "utf8_json": "{\"schema_version\":1,\"files\":[{\"path\":\"café/x.dds\",\"size\":7,\"sha256\":\"2c624232cdd221771294dfbb310aca000a0df6ac8b66b696d90ef06fdefb64a3\"},{\"path\":\"zａ.txt\",\"size\":1,\"sha256\":\"7902699be42c8a8e46fbbb4501726517e86b22c56a189f7625a6da49081b2451\"},{\"path\":\"z😀.txt\",\"size\":1,\"sha256\":\"e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683\"}]}\n",
+    "size": 350,
+    "sha256": "09b83f4e7f4ce3dd21ed6a00aefaafbb13983d0d0439f4b3f0315d959099b490"
+  },
+  {
+    "name": "r1-core",
+    "content_id": "d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0",
+    "utf8_json": "{\"schema_version\":1,\"files\":[{\"path\":\"Synth.mpq/data/local/lng/strings/empty.json\",\"size\":0,\"sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"},{\"path\":\"Synth.mpq/modinfo.json\",\"size\":61,\"sha256\":\"12e703bcca87d1087ad9a4f5fff6a3ffe3c0c05b288b638cb19a04332533cae4\"},{\"path\":\"d2rloader/config/d2rloader.toml\",\"size\":256,\"sha256\":\"22d08806747c083139b3e9d7b7d8aa5163d300a24d2c45764ef4f598d7e9fc42\"},{\"path\":\"d2rloader/plugins/synth-core.dll\",\"size\":4096,\"sha256\":\"f865898e55e5fcc201b39068c6b558a64fcfa0682089aa519bc59aa0de490fbb\"}]}\n",
+    "size": 553,
+    "sha256": "0f9885378fac1d2768726290ee1677f6c3c1dab3f052bd0134f5344de2f45f55"
+  },
+  {
+    "name": "r1-core-alternate-encoding",
+    "content_id": "d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0",
+    "utf8_json": "{\n  \"files\": [\n    {\n      \"path\": \"d2rloader/plugins/synth-core.dll\",\n      \"size\": 4096,\n      \"sha256\": \"f865898e55e5fcc201b39068c6b558a64fcfa0682089aa519bc59aa0de490fbb\"\n    },\n    {\n      \"path\": \"d2rloader/config/d2rloader.toml\",\n      \"size\": 256,\n      \"sha256\": \"22d08806747c083139b3e9d7b7d8aa5163d300a24d2c45764ef4f598d7e9fc42\"\n    },\n    {\n      \"path\": \"Synth.mpq/modinfo.json\",\n      \"size\": 61,\n      \"sha256\": \"12e703bcca87d1087ad9a4f5fff6a3ffe3c0c05b288b638cb19a04332533cae4\"\n    },\n    {\n      \"path\": \"Synth.mpq/data/local/lng/strings/empty.json\",\n      \"size\": 0,\n      \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"\n    }\n  ],\n  \"schema_version\": 1\n}\n",
+    "size": 701,
+    "sha256": "2c1b5a929ec111ee54385265a619f3c20297e041056fda79eeceb95da4329a50"
+  }
+]

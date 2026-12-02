@@ -1,0 +1,65 @@
+{
+  "schema_version": 5,
+  "product_id": "synth-companion",
+  "release_id": "synth-1.1.0",
+  "display_version": "1.0.0",
+  "release_date": "2026-12-01",
+  "status": "alpha",
+  "release_notes": "Synthetic release sharing one file list.",
+  "min_launcher_version": "0.3.0",
+  "install_root": "mods/Companion",
+  "packs": [
+    {
+      "name": "core",
+      "content_id": "d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0",
+      "archive": {
+        "url": "https://cdn.example.com/companion/v1/pack-d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0.7z",
+        "format": "7z",
+        "size": 1608,
+        "sha256": "4bfa5fd37720e6c1da0c4a3c0f9d80e7f8ac8a6f3a192dfd8632808cafc69d51",
+        "file_count": 4,
+        "total_size": 4413
+      },
+      "file_list": {
+        "url": "https://cdn.example.com/companion/files-d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0.json",
+        "size": 553,
+        "sha256": "0f9885378fac1d2768726290ee1677f6c3c1dab3f052bd0134f5344de2f45f55"
+      }
+    }
+  ],
+  "empty_dirs": [],
+  "compatibility": {
+    "game_builds": [
+      {
+        "build": "fixture-build-1",
+        "platform": "windows_x64",
+        "executable": "D2R.exe",
+        "size": 41943040,
+        "sha256": "9095bdb859308b62acf04036ffd4adfe366d7f737d276eb6c46ae434f3816c9b"
+      }
+    ],
+    "loader_versions": [
+      "1.3.1-beta"
+    ],
+    "loader_builds": [
+      {
+        "version": "1.3.1-beta",
+        "file": "D2RLoader.exe",
+        "size": 23331160,
+        "sha256": "93021dad48533bcfca8a95c69a0cc00cdb9008a3ce6ceba1d04c7aca71985a10"
+      }
+    ],
+    "required_settings": []
+  },
+  "saves": {
+    "folder": "Companion",
+    "save_breaking": false,
+    "incompatibility_notice": null,
+    "loader_save_format": null
+  },
+  "shipped_defaults": [
+    {
+      "path": "Synth.mpq/data/local/lng/strings/empty.json"
+    }
+  ]
+}

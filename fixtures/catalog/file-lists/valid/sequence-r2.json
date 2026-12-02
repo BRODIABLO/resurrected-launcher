@@ -1,0 +1,141 @@
+{
+  "schema_version": 5,
+  "product_id": "synth-depot",
+  "release_id": "synth-1.1.0",
+  "display_version": "1.1.0",
+  "release_date": "2026-12-08",
+  "status": "alpha",
+  "release_notes": "Synthetic fixture release 1.1.0. Not a real release.",
+  "min_launcher_version": "0.3.0",
+  "install_root": "mods/Synth",
+  "packs": [
+    {
+      "name": "art-act1",
+      "content_id": "f89d3f0d4d20c2cf60324c3ee992864952a20f308e03f8d00808f14dd70e1876",
+      "archive": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/pack-f89d3f0d4d20c2cf60324c3ee992864952a20f308e03f8d00808f14dd70e1876.7z",
+        "format": "7z",
+        "size": 27443,
+        "sha256": "2cdbd18d58ff3efd9ef25aa268b7389679a72fae20ee1ac38d833a889866d632",
+        "file_count": 2,
+        "total_size": 81920
+      },
+      "file_list": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/files-f89d3f0d4d20c2cf60324c3ee992864952a20f308e03f8d00808f14dd70e1876.json",
+        "size": 309,
+        "sha256": "f45f694b3f91067ac1df8081263f44e5f38bea2ca9f7b862f75ccaa88f2f6b83"
+      }
+    },
+    {
+      "name": "art-act2",
+      "content_id": "b42c0fc293b48fbd7bf58e378b69f715203892f705725a901b63b73427228903",
+      "archive": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/pack-b42c0fc293b48fbd7bf58e378b69f715203892f705725a901b63b73427228903.7z",
+        "format": "7z",
+        "size": 16521,
+        "sha256": "41517cc79995b2f2b7ed007a986d270af862ea0dedc13df500ed3d5ec9e81aa4",
+        "file_count": 1,
+        "total_size": 49152
+      },
+      "file_list": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/files-b42c0fc293b48fbd7bf58e378b69f715203892f705725a901b63b73427228903.json",
+        "size": 171,
+        "sha256": "3edcba6528e1cd1ec35c064d62ef71d2c968c84acf1e0582368d2d3e93418cd7"
+      }
+    },
+    {
+      "name": "art-shared",
+      "content_id": "3e50d4ca21e8e28b37ba6b5cff326ea47b12c9d031ad71b9bab230d1f118b561",
+      "archive": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/pack-3e50d4ca21e8e28b37ba6b5cff326ea47b12c9d031ad71b9bab230d1f118b561.7z",
+        "format": "7z",
+        "size": 11059,
+        "sha256": "ae98719444d52704a1f3afaa490dbb9f132eecdbd6351e753a323bf4f712969d",
+        "file_count": 1,
+        "total_size": 32768
+      },
+      "file_list": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/files-3e50d4ca21e8e28b37ba6b5cff326ea47b12c9d031ad71b9bab230d1f118b561.json",
+        "size": 173,
+        "sha256": "cc73ecd3439d1b9148aa160a79c1dadc1252bdce0e063dc085442a9963d8fb75"
+      }
+    },
+    {
+      "name": "core",
+      "content_id": "d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0",
+      "archive": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/pack-d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0.7z",
+        "format": "7z",
+        "size": 1608,
+        "sha256": "982df42159c4c81b68b804effcc0ecadc4fa2109ad8c25dd0d7fb7685b127671",
+        "file_count": 4,
+        "total_size": 4413
+      },
+      "file_list": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.0.0/files-d0336dde935955176ad5ce50e010361ac12d55aee3bbb3a140af7354be6f2cf0.json",
+        "size": 553,
+        "sha256": "0f9885378fac1d2768726290ee1677f6c3c1dab3f052bd0134f5344de2f45f55"
+      }
+    },
+    {
+      "name": "layouts",
+      "content_id": "d6aa6b13e55087665275b010d30c5a4f09bb8bb7f425f9dc655bf007a9940784",
+      "archive": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.1.0/pack-d6aa6b13e55087665275b010d30c5a4f09bb8bb7f425f9dc655bf007a9940784.7z",
+        "format": "7z",
+        "size": 1033,
+        "sha256": "2aaa8c55c732216ac59b0620c735b6132b89b8c1c63b273349de757affa892e6",
+        "file_count": 2,
+        "total_size": 2688
+      },
+      "file_list": {
+        "url": "https://github.com/synpoox/example-mod/releases/download/v1.1.0/files-d6aa6b13e55087665275b010d30c5a4f09bb8bb7f425f9dc655bf007a9940784.json",
+        "size": 314,
+        "sha256": "b8cfd9c7610af3e537e1e80369e4da253cab95e04ee198c0595bf55c05e93f87"
+      }
+    }
+  ],
+  "empty_dirs": [
+    "d2rloader/patches"
+  ],
+  "compatibility": {
+    "game_builds": [
+      {
+        "build": "fixture-build-1",
+        "platform": "windows_x64",
+        "executable": "D2R.exe",
+        "size": 41943040,
+        "sha256": "9095bdb859308b62acf04036ffd4adfe366d7f737d276eb6c46ae434f3816c9b"
+      }
+    ],
+    "loader_versions": [
+      "1.3.1-beta"
+    ],
+    "loader_builds": [
+      {
+        "version": "1.3.1-beta",
+        "file": "D2RLoader.exe",
+        "size": 23331160,
+        "sha256": "93021dad48533bcfca8a95c69a0cc00cdb9008a3ce6ceba1d04c7aca71985a10"
+      }
+    ],
+    "required_settings": [
+      {
+        "file": "d2rloader/config/d2rloader.toml",
+        "key": "d2rcore.save_format.mode",
+        "value": "extended"
+      }
+    ]
+  },
+  "saves": {
+    "folder": "Synth",
+    "save_breaking": false,
+    "incompatibility_notice": null,
+    "loader_save_format": null
+  },
+  "shipped_defaults": [
+    {
+      "path": "d2rloader/config/d2rloader.toml"
+    }
+  ]
+}
