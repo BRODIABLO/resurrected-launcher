@@ -4,7 +4,7 @@ Status: implemented in launcher 0.2.0. Launcher: [#295](https://github.com/synpo
 
 Schema 4 splits a release's payload into packs: 7z archives that each hold a fixed set of the release's files, so an update or repair downloads only the packs whose files it needs, and an unchanged pack is reused across releases by URL. Everything not stated here is as in [schema 3](release-manifest.md).
 
-The proposed [schema-5 contract](release-file-lists.md) uses the same pack content identity and archive format.
+The [schema-5 contract](release-file-lists.md) uses the same pack content identity and archive format.
 
 ## Summary of decisions
 

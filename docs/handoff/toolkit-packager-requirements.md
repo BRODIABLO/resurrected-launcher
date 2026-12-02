@@ -70,15 +70,22 @@ For [synpoox/d2rAI-toolkit#352](https://github.com/synpoox/d2rAI-toolkit/issues/
 4. Reuse an earlier pack (same `content_id` and `install_root`) by copying its `archive` object verbatim after verifying the asset's size and SHA-256; never re-upload, overwrite or delete a referenced asset; rebuild under the current tag only from verified inputs.
 5. Write `min_launcher_version` of at least `0.2.0`, the first launcher that reads schema 4. Do not publish a schema-4 manifest until that launcher has shipped and the owner approves. Publication order and old-launcher behavior: the spec's "Versioning and old launchers".
 
-## Per-pack file-list mode (proposed schema 5)
+## Per-pack file-list mode (schema 5)
 
-The [schema-5 specification](../specs/release-file-lists.md) and its [shared fixtures](../../fixtures/catalog/file-lists/README.md) define the proposed addition for [launcher #304](https://github.com/synpoox/resurrected-launcher/issues/304). The toolkit issue follows once the specification merges. Preserve the existing schema-3 and schema-4 packaging modes.
+The [schema-5 specification](../specs/release-file-lists.md) and its [shared fixtures](../../fixtures/catalog/file-lists/README.md) define the contract for [launcher #304](https://github.com/synpoox/resurrected-launcher/issues/304). Packaging is tracked in [toolkit #380](https://github.com/synpoox/d2rAI-toolkit/issues/380). Preserve the existing schema-3 and schema-4 packaging modes.
 
 1. Select schema 5 from release configuration. Use the existing configured product, paths, pack groups, save metadata and compatibility. Keep the feed at schema 3, including when its products use different manifest schemas.
 2. Write a strict file-list document per pack and pin its exact bytes in the manifest. Preserve the schema-4 pack content ID and archive rules. List shipped defaults and their prior hashes in release metadata. Read earlier manifest and file-list formats to derive that same-product history, including prior managed files at the same path.
 3. Enforce per-document and aggregate limits before publishing. Carry forward exact verified file-list descriptors for unchanged content IDs independently of archive reuse. Follow the spec's replacement rule if an asset is unavailable. Retain assets that any published release references, and publish the feed last.
 4. Copy and verify the schema-5 fixtures alongside the schema-4 fixtures. Use the schema-5-aware launcher validator with every local list. Reuse the existing archive validation and supply explicit reuse evidence for earlier archive assets.
 5. Set the minimum launcher version from the first released schema-5-capable launcher. Obtain owner approval for product feed promotion after that launcher ships.
+
+Pass a directory containing every exact `files-<content_id>.json` referenced by the schema-5 manifest, including reused lists. The validator uses the manifest's byte pins and verifies the combined inventory before checking each archive.
+
+```text
+cd src-tauri
+cargo run --locked --example validate-release -- <release-manifest.json> <feed.json> [<archive.7z>...] --file-lists <dir> [--reused <content_id>...]
+```
 
 ## Not established
 

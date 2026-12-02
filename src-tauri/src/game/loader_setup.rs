@@ -2,7 +2,7 @@
 //! loader installer: when the loader is missing, unsupported or modified it points the
 //! player to the official download page, and "Check again" reassesses readiness.
 
-use crate::catalog::ReleaseManifest;
+use crate::catalog::ReleaseMetadata;
 use crate::contract::{LoaderGuidance, Readiness, LOADER_DOWNLOAD_PAGE};
 
 /// Guidance for `readiness`, or `None` unless it is `loader_missing`,
@@ -10,7 +10,7 @@ use crate::contract::{LoaderGuidance, Readiness, LOADER_DOWNLOAD_PAGE};
 /// (installed, else recommended); `allowed` is its `compatibility.loader_versions`,
 /// `found` the unsupported or modified file's version (`None` when missing), and `download_page`
 /// [`crate::contract::LOADER_DOWNLOAD_PAGE`].
-pub fn guidance(readiness: &Readiness, manifest: &ReleaseManifest) -> Option<LoaderGuidance> {
+pub fn guidance(readiness: &Readiness, manifest: &ReleaseMetadata) -> Option<LoaderGuidance> {
     let found = match readiness {
         Readiness::LoaderMissing => None,
         Readiness::LoaderUnsupported { found, .. } => Some(found.clone()),
@@ -27,6 +27,7 @@ pub fn guidance(readiness: &Readiness, manifest: &ReleaseManifest) -> Option<Loa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::ReleaseManifest;
 
     fn manifest() -> ReleaseManifest {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

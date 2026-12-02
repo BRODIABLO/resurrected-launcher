@@ -12,6 +12,8 @@
 
 mod diagnostics;
 mod file;
+mod file_lists;
+pub(crate) use file_lists::FileListCache;
 pub mod log;
 
 use std::fs;
@@ -484,6 +486,22 @@ impl StateStore {
     pub fn cached_blob(&self, identity: &str) -> Option<(Sha256Digest, PathBuf)> {
         let e = self.cache.iter().find(|e| e.identity == identity)?;
         Some((e.sha256, self.blob_path(&e.sha256)))
+    }
+
+    /// Only compact manifests can keep file-list blobs reachable.
+    pub(crate) fn compact_manifest_blobs(&self) -> Vec<(Sha256Digest, PathBuf)> {
+        self.cache
+            .iter()
+            .filter(|e| {
+                e.identity.starts_with("manifest/")
+                    && e.size <= crate::catalog::MAX_SCHEMA5_MANIFEST_SIZE
+            })
+            .map(|e| (e.sha256, self.blob_path(&e.sha256)))
+            .collect()
+    }
+
+    pub(crate) fn file_list_cache(&self) -> FileListCache {
+        FileListCache::new(&self.dir)
     }
 
     /// The cached bytes for `identity`, if present and still matching their

@@ -98,8 +98,8 @@ fn facts<'a>(
 ) -> Facts<'a> {
     Facts {
         location,
-        installed,
-        recommended,
+        installed: installed.map(|m| &m.metadata),
+        recommended: recommended.map(|m| &m.metadata),
         recovery_pending: false,
         unverified: false,
         running: &[],

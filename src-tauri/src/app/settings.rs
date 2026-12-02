@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use super::operations::{invalid, locked, Launcher, Release};
+use super::operations::{invalid, locked, CatalogRelease, Launcher};
 use super::winapi;
 use crate::catalog::ReleaseStatus;
 use crate::contract::{ErrorCode, LauncherError, ProductId, Versioned, WriteGuard};
@@ -53,7 +53,7 @@ pub struct ReleaseNotes {
 }
 
 impl ReleaseNotes {
-    fn of(r: &Release) -> Self {
+    fn of(r: &CatalogRelease) -> Self {
         let m = &r.manifest;
         Self {
             release_id: m.release_id.clone(),

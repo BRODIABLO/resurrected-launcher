@@ -10,7 +10,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::check;
-use super::{Availability, CatalogError, Feed, ReleaseManifest};
+use super::{Availability, CatalogError, CatalogManifest, Feed};
 use crate::contract::{ErrorCode, LauncherError, ProductId, Sha256Digest};
 use crate::install::download::{Downloader, Expect};
 use crate::state::StateStore;
@@ -114,7 +114,8 @@ pub fn fetch(
             sha256: &pointer.manifest_sha256,
         };
         let fetched = download(&pointer.manifest_url, expect).and_then(|(bytes, _)| {
-            product.check_manifest(&ReleaseManifest::parse(&bytes)?)?;
+            let manifest = CatalogManifest::parse(&bytes)?;
+            product.check_manifest(&manifest)?;
             Ok(bytes)
         });
         match fetched {

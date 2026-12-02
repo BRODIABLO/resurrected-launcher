@@ -1,10 +1,10 @@
 //! Checks a release before it is published (#56), with the launcher's own rules:
 //!
 //! ```text
-//! cargo run --example validate-release -- <release-manifest.json> <feed.json> [<archive.7z>...] [--reused <content_id>...]
+//! cargo run --example validate-release -- <release-manifest.json> <feed.json> [<archive.7z>...] [--file-lists <dir>] [--reused <content_id>...]
 //! ```
 //!
-//! Parses both documents (manifest schema 3 or 4), checks the feed recommends this
+//! Parses both documents (manifest schema 3, 4 or 5), checks the feed recommends this
 //! manifest with its exact size and SHA-256, and checks each archive given: its size
 //! and SHA-256, and that the bundled 7-Zip listing holds exactly what it should with
 //! matching sizes. A file named `pack-<content_id>.7z` is that pack of a schema-4
@@ -13,6 +13,7 @@
 //! published and verified on the host (an earlier tag's asset); once any pack is
 //! given or reused, every pack must be exactly one of the two. With every pack
 //! declared reused, it also prints that no pack bytes were checked.
+//! Schema 5 requires every referenced file-list asset in `--file-lists <dir>`.
 //! Exit status: 0 valid, 1 invalid (each problem on stderr), 2 usage.
 //!
 //! 7-Zip is found at run time, so a copied exe works: `$VALIDATE_RELEASE_7ZA` if
@@ -20,12 +21,14 @@
 //! own layout), else this checkout's `src-tauri/resources/7zip/7za.exe`. It must
 //! match the launcher's pinned 7-Zip.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use resurrected_launcher_lib::catalog::{
-    old_launcher_size_note, Availability, Feed, ReleaseManifest,
+    old_launcher_size_note, Availability, CatalogManifest, Feed, MAX_MANIFEST_SIZE,
 };
+use resurrected_launcher_lib::contract::{ErrorCode, LauncherError};
 use resurrected_launcher_lib::install::extract::SevenZip;
 use sha2::{Digest, Sha256};
 
@@ -40,13 +43,24 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
+fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("{} exceeds the {limit}-byte limit", path.display()));
+    }
+    Ok(bytes)
+}
+
 /// The problems found, the summary, and notes (no pack bytes checked, size).
 type Checked = (Vec<String>, String, Vec<String>);
 
-fn check(args: &[String], reused: &[&str]) -> Result<Checked, String> {
-    let manifest_bytes = read(&args[0])?;
+fn check(args: &[String], reused: &[&str], file_lists: Option<&Path>) -> Result<Checked, String> {
+    let manifest_bytes = read_bounded(Path::new(&args[0]), MAX_MANIFEST_SIZE)?;
     let manifest =
-        ReleaseManifest::parse(&manifest_bytes).map_err(|e| format!("{}: {e}", args[0]))?;
+        CatalogManifest::parse(&manifest_bytes).map_err(|e| format!("{}: {e}", args[0]))?;
     let feed = Feed::parse(&read(&args[1])?).map_err(|e| format!("{}: {e}", args[1]))?;
     let mut problems = Vec::new();
     let mut given = Vec::new();
@@ -71,6 +85,18 @@ fn check(args: &[String], reused: &[&str]) -> Result<Checked, String> {
             }
         }
     }
+
+    let manifest = match manifest {
+        CatalogManifest::Inline(m) => m,
+        CatalogManifest::FileLists(m) => {
+            let dir = file_lists.ok_or("schema 5 requires --file-lists <dir>")?;
+            m.resolve(|pin| {
+                read_bounded(&dir.join(pin.asset_name()), pin.size)
+                    .map_err(|e| LauncherError::new(ErrorCode::VerificationFailed, e))
+            })
+            .map_err(|e| e.message)?
+        }
+    };
 
     for archive in &args[2..] {
         let name = Path::new(archive)
@@ -194,23 +220,32 @@ fn list(archive: &str) -> Result<Vec<(String, Option<u64>)>, String> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let (args, reused) = match args.iter().position(|a| a == "--reused") {
-        Some(at) => (
-            &args[..at],
-            args[at + 1..].iter().map(String::as_str).collect(),
-        ),
-        None => (&args[..], Vec::new()),
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let reused = args
+        .iter()
+        .position(|a| a == "--reused")
+        .map(|at| args.split_off(at).into_iter().skip(1).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let reused: Vec<_> = reused.iter().map(String::as_str).collect();
+    let file_lists = if let Some(at) = args.iter().position(|a| a == "--file-lists") {
+        if at < 2 || at + 1 >= args.len() {
+            eprintln!("usage: --file-lists <dir> follows the manifest and feed");
+            return ExitCode::from(2);
+        }
+        args.remove(at);
+        Some(PathBuf::from(args.remove(at)))
+    } else {
+        None
     };
     if args.len() < 2 {
         eprintln!(
-            "usage: validate-release <release-manifest.json> <feed.json> [<archive.7z>...] [--reused <content_id>...]\n\
+            "usage: validate-release <release-manifest.json> <feed.json> [<archive.7z>...] [--file-lists <dir>] [--reused <content_id>...]\n\
              7-Zip: $VALIDATE_RELEASE_7ZA, else 7za.exe or resources/7zip/7za.exe beside this exe, else the build checkout's copy"
         );
 
         return ExitCode::from(2);
     }
-    match check(args, &reused) {
+    match check(&args, &reused, file_lists.as_deref()) {
         Ok((problems, summary, notes)) if problems.is_empty() => {
             println!("{summary}: {}", args.join(" "));
             for note in notes {
@@ -276,10 +311,45 @@ mod tests {
         std::fs::write(&f, feed.to_string()).unwrap();
         let args = [m, f].map(|p| p.to_string_lossy().into_owned());
 
-        let (problems, _, notes) = check(&args, &[]).unwrap();
+        let (problems, _, notes) = check(&args, &[], None).unwrap();
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(notes.len(), 1);
         assert!(notes[0].contains("launchers 0.1.9 and older"), "{notes:?}");
         assert_eq!(old_launcher_size_note(8 * 1024 * 1024), None);
+    }
+
+    #[test]
+    fn schema_five_validator_requires_all_pinned_list_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/catalog/file-lists");
+        let manifest_path = dir.path().join("manifest.json");
+        let feed_path = dir.path().join("feed.json");
+        let mut manifest: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(fixtures.join("valid/sequence-r2.json")).unwrap(),
+        )
+        .unwrap();
+        manifest["min_launcher_version"] = serde_json::json!(env!("CARGO_PKG_VERSION"));
+        let body = serde_json::to_vec(&manifest).unwrap();
+        let feed = serde_json::json!({"schema_version": 3, "products": [{
+            "product_id": manifest["product_id"],
+            "availability": "available",
+            "recommended": {
+                "release_id": manifest["release_id"],
+                "manifest_url": "https://example.org/release-manifest.json",
+                "manifest_size": body.len(),
+                "manifest_sha256": hex(&body),
+            },
+        }]});
+        std::fs::write(&manifest_path, body).unwrap();
+        std::fs::write(&feed_path, feed.to_string()).unwrap();
+        let args = [manifest_path, feed_path].map(|p| p.to_string_lossy().into_owned());
+
+        assert!(check(&args, &[], None)
+            .unwrap_err()
+            .contains("--file-lists"));
+        assert!(check(&args, &[], Some(dir.path())).is_err());
+        let (problems, summary, _) = check(&args, &[], Some(&fixtures.join("lists"))).unwrap();
+        assert!(problems.is_empty());
+        assert!(summary.contains("pack archives not checked"));
     }
 }

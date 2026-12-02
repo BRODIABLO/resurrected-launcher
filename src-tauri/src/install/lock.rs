@@ -8,6 +8,10 @@ use std::path::{Path, PathBuf};
 use super::journal::{io_error, sibling};
 use crate::contract::{ErrorCode, LauncherError, WriteGuard};
 
+pub(crate) fn lock_path(root: &Path) -> PathBuf {
+    sibling(root, ".resurrected-lock")
+}
+
 /// Held for the whole operation, including restart recovery. Dropping it unlocks.
 #[derive(Debug)]
 pub struct OperationLock {
@@ -20,7 +24,7 @@ impl OperationLock {
     /// another, gets [`ErrorCode::OperationInProgress`]. The lock file itself is
     /// left in place (it is empty) so that unlocking never races a new writer.
     pub fn acquire(guard: &WriteGuard) -> Result<Self, LauncherError> {
-        let path = sibling(guard.root(), ".resurrected-lock");
+        let path = lock_path(guard.root());
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -43,7 +47,7 @@ impl OperationLock {
     /// Takes the lock of `guard`'s root only if no other writer holds it and its
     /// lock file already exists, so a read-only caller never creates a file (#300).
     pub(crate) fn try_existing(guard: &WriteGuard) -> Option<Self> {
-        let path = sibling(guard.root(), ".resurrected-lock");
+        let path = lock_path(guard.root());
         let file = OpenOptions::new().write(true).open(path).ok()?;
         file.try_lock().ok()?;
         Some(Self {

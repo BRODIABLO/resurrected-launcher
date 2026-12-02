@@ -5,14 +5,14 @@ use serde::Deserialize;
 use crate::contract::{ProductId, Sha256Digest};
 
 use super::check::{self, each};
-use super::{CatalogError, ReleaseManifest};
+use super::{CatalogError, ReleaseMetadata};
 
 /// Largest release manifest the launcher downloads (a schema-4 one). The feed is
 /// mutable, so its `manifest_size` is capped before anything is fetched.
 pub const MAX_MANIFEST_SIZE: u64 = 64 * 1024 * 1024;
 
 /// Largest schema-3 manifest. The schema is known only after the download, so
-/// [`ReleaseManifest::parse`] applies it to the bytes.
+/// manifest parser applies it to the bytes.
 pub const MAX_SCHEMA3_MANIFEST_SIZE: u64 = 8 * 1024 * 1024;
 
 /// `validate-release`: a manifest above 8 MiB is valid, but launchers up to 0.1.9
@@ -60,7 +60,7 @@ pub struct FeedProduct {
 
 impl FeedProduct {
     /// The manifest must be the release this entry recommends.
-    pub fn check_manifest(&self, manifest: &ReleaseManifest) -> Result<(), CatalogError> {
+    pub fn check_manifest(&self, manifest: &ReleaseMetadata) -> Result<(), CatalogError> {
         let Availability::Available(pointer) = &self.availability else {
             return Err(CatalogError::ManifestMismatch {
                 field: "release_id",

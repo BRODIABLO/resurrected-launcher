@@ -16,7 +16,7 @@ use super::preflight::SpaceNeeds;
 use super::preserve::{self, at, fate, is, mandatory_settings, Digest, Fate, Files, OnDisk};
 use super::record::{self, Stamps};
 use super::transaction::{Plan, RecordChange};
-use crate::catalog::{Ownership, ReleaseManifest};
+use crate::catalog::{Ownership, ReleaseManifest, ReleaseMetadata};
 use crate::contract::{
     ErrorCode, ExpectedFile, LauncherError, OperationKind, RelativePath, Sha256Digest,
     DISPOSABLE_SENTINEL,
@@ -45,11 +45,19 @@ pub struct Request<'a> {
     /// Other manifests of this product the launcher has, for the save-format check:
     /// a save-breaking release between the installed one and the target still
     /// warns (#213). May be empty.
-    pub history: &'a [ReleaseManifest],
+    pub history: &'a [ReleaseMetadata],
     /// The player acknowledged the save-incompatibility notice (ADR 0001).
     pub acknowledge_save_breaking: bool,
     /// Explicit consent for [`OperationKind::CleanInstall`].
     pub consent_clean_install: bool,
+}
+
+impl Request<'_> {
+    pub(crate) fn breaks_saves(&self) -> bool {
+        self.release
+            .metadata
+            .breaks_saves_from(self.installed.map(|m| &m.metadata), self.history)
+    }
 }
 
 /// Why an operation is paused before it changes anything.
@@ -126,7 +134,7 @@ fn invalid(why: impl Into<String>) -> LauncherError {
 }
 
 /// The product root of `manifest` in the D2R installation `d2r`.
-pub fn product_root(d2r: &Path, manifest: &ReleaseManifest) -> PathBuf {
+pub fn product_root(d2r: &Path, manifest: &ReleaseMetadata) -> PathBuf {
     under(d2r, &manifest.install_root)
 }
 
@@ -158,6 +166,14 @@ fn dirs(m: &ReleaseManifest) -> BTreeSet<String> {
 fn check_request(state: &StateStore, req: &Request) -> Result<(), LauncherError> {
     use OperationKind::*;
     let m = req.release;
+    if req.installed.is_some_and(|i| {
+        (m.schema_version == 5 || i.schema_version == 5)
+            && i.install_root.as_str().to_uppercase() != m.install_root.as_str().to_uppercase()
+    }) {
+        return Err(invalid(
+            "a release cannot change its installed product root",
+        ));
+    }
     let record = state.installed_release(&m.product_id);
     match (record, req.installed) {
         (Some(r), Some(i)) if i.release_id == r.release_id && i.product_id == m.product_id => {}
@@ -258,6 +274,9 @@ pub(crate) fn inspect(
     };
     let mut insp = Inspection {
         plan: Plan {
+            product_id: (new.schema_version == 5
+                || req.installed.is_some_and(|m| m.schema_version == 5))
+            .then(|| new.product_id.clone()),
             kind,
             to_backup: Vec::new(),
             to_keep: Vec::new(),
@@ -273,7 +292,7 @@ pub(crate) fn inspect(
         settings_reset: Vec::new(),
         kept: 0,
         save_breaking_notice: new.saves.incompatibility_notice.clone(),
-        breaks_saves: new.breaks_saves_from(req.installed, req.history),
+        breaks_saves: req.breaks_saves(),
         packs: Vec::new(),
         expect: Vec::new(),
         expect_backup: Vec::new(),

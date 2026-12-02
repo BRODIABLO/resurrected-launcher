@@ -193,7 +193,7 @@ pub(crate) fn refuse_pending_journal(root: &Path) -> Result<(), LauncherError> {
     }
 }
 
-fn progress_path(root: &Path) -> PathBuf {
+pub(crate) fn progress_path(root: &Path) -> PathBuf {
     sibling(root, ".resurrected-journal.progress")
 }
 

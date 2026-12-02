@@ -299,6 +299,7 @@ impl Fixture {
 
     fn plan(case: &Case) -> Plan {
         Plan {
+            product_id: None,
             kind: case.kind,
             to_backup: rels(&case.to_backup),
             to_keep: Vec::new(),

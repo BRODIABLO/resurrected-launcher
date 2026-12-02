@@ -20,8 +20,8 @@ use super::plan::{self, Conflict, Inspection, Request};
 use super::preflight::Host;
 use super::preserve::{walk, Files};
 use super::record::{self, Stamps};
-use super::transaction::{self, Context, InstalledRecordSink, RecordChange, Recovery, Steps};
-use crate::catalog::ReleaseManifest;
+use super::transaction::{self, Context, InstalledRecordSink, Plan, RecordChange, Recovery, Steps};
+use crate::catalog::ReleaseMetadata;
 use crate::contract::{
     Boundary, ErrorCode, ExpectedInventory, FaultInjector, LauncherError, OperationKind, ProductId,
     RelativePath, WriteGuard,
@@ -69,6 +69,22 @@ struct Records<'a> {
 }
 
 impl InstalledRecordSink for Records<'_> {
+    fn check_recovery(&self, plan: &Plan) -> Result<(), LauncherError> {
+        let different = plan
+            .product_id
+            .as_ref()
+            .is_some_and(|id| id != self.product)
+            || matches!(&plan.record, RecordChange::Set(value)
+                if value.get("product_id").and_then(serde_json::Value::as_str) != Some(self.product.0.as_str()));
+        if different {
+            return Err(LauncherError::new(
+                ErrorCode::RecoveryRequired,
+                "the journal belongs to another product",
+            ));
+        }
+        Ok(())
+    }
+
     fn commit(&self, _root: &Path, change: &RecordChange) -> Result<(), LauncherError> {
         let mut state = lock(self.state)?;
         match change {
@@ -456,10 +472,7 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
     }
     // ADR 0001: warn and require acknowledgement; saves are never converted.
     let installs_new = matches!(req.kind, Install | Update | CleanInstall);
-    if installs_new
-        && req.release.breaks_saves_from(req.installed, req.history)
-        && !req.acknowledge_save_breaking
-    {
+    if installs_new && req.breaks_saves() && !req.acknowledge_save_breaking {
         return Err(LauncherError::new(
             ErrorCode::SaveBreakingNotAcknowledged,
             format!("{} is save-breaking", req.release.release_id),
@@ -557,7 +570,7 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
 pub fn recover(
     env: &Env,
     d2r: &Path,
-    manifest: &ReleaseManifest,
+    manifest: &ReleaseMetadata,
 ) -> Result<Recovery, LauncherError> {
     let sink = Records {
         state: env.state,

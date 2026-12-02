@@ -2,7 +2,7 @@
 
 Status: implemented by the Catalog module (`src-tauri/src/catalog/`, [#33](https://github.com/synpoox/resurrected-launcher/issues/33)). Semantics come from the [release manifest and safe-update contract](https://github.com/synpoox/resurrected-launcher/issues/6) and the [architecture resolution](https://github.com/synpoox/resurrected-launcher/issues/8); this page fixes the wire format. Fixtures: `fixtures/catalog/valid/` (a complete example of each document), `fixtures/catalog/invalid/` (one file per rejection class) and `fixtures/catalog/real/pd2r-0.1.0-alpha/` (the documents for the published PD2R 0.1.0-alpha, with a listing of its archive).
 
-Both documents are UTF-8 JSON with snake_case keys. Every object rejects unknown and duplicate keys. Metadata is declarative: no commands, scripts, hooks or launch arguments. The boundary that enforces this is the rejection of unknown keys. A key containing `command`, `cmd`, `script`, `execute`, `shell`, `hook` or `argument` (case-insensitive, at any depth) is reported as `ExecutableMetadata` instead of `Malformed`; that list only selects the error, it is not the guard. Schema 3 is new; the toolkit packager's current `schemaVersion: 2` output is rejected, not read as complete. Schema 4 (content-addressed packs, optional complete archive) is specified in [release-packs.md](release-packs.md); schema 3 stays valid unchanged. The proposed [schema-5 contract](release-file-lists.md) moves inventories into per-pack documents.
+Both documents are UTF-8 JSON with snake_case keys. Every object rejects unknown and duplicate keys. Metadata is declarative: no commands, scripts, hooks or launch arguments. The boundary that enforces this is the rejection of unknown keys. A key containing `command`, `cmd`, `script`, `execute`, `shell`, `hook` or `argument` (case-insensitive, at any depth) is reported as `ExecutableMetadata` instead of `Malformed`; that list only selects the error, it is not the guard. Schema 3 is new; the toolkit packager's current `schemaVersion: 2` output is rejected, not read as complete. Schema 4 (content-addressed packs, optional complete archive) is specified in [release-packs.md](release-packs.md); schema 3 stays valid unchanged. The [schema-5 contract](release-file-lists.md) moves inventories into per-pack documents.
 
 ## Release feed
 
@@ -45,7 +45,7 @@ One per release, published as a durable public asset next to the archive. See `f
 
 | Field | Rule |
 | --- | --- |
-| `schema_version` | `3` or `4` (see [release-packs.md](release-packs.md); read by launchers from 0.2.0). Higher: "a launcher update is required" (`launcher_update_required`). Lower or `schemaVersion` (schema 2): `metadata_invalid`. |
+| `schema_version` | `3`, `4` ([inline packs](release-packs.md), read from launcher 0.2.0), or `5` ([per-pack file lists](release-file-lists.md)). A schema newer than the installed launcher supports gives `launcher_update_required`. Older formats such as `schemaVersion` 2 give `metadata_invalid`. |
 | `product_id`, `release_id` | As in the feed. The manifest must match the feed entry that pointed to it. |
 | `display_version` | Non-empty text shown to players. |
 | `release_date` | `YYYY-MM-DD`. |

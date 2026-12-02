@@ -15,6 +15,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use resurrected_launcher_lib::app::CatalogRelease;
 use resurrected_launcher_lib::app::{
     self, CachedReleases, Desktop, Launcher, Release, Releases, OUTCOME_EVENT,
 };
@@ -206,15 +207,19 @@ impl Desktop for NoDesktop {
 struct Published(Release);
 
 impl Releases for Published {
-    fn recommended(&self, _: &mut StateStore, _: &ProductId) -> Result<Release, LauncherError> {
-        Ok(self.0.clone())
+    fn recommended(
+        &self,
+        _: &mut StateStore,
+        _: &ProductId,
+    ) -> Result<CatalogRelease, LauncherError> {
+        Ok(self.0.clone().into())
     }
     fn installed(
         &self,
         _: &mut StateStore,
         _: &InstalledRelease,
-    ) -> Result<Release, LauncherError> {
-        Ok(self.0.clone())
+    ) -> Result<CatalogRelease, LauncherError> {
+        Ok(self.0.clone().into())
     }
 }
 

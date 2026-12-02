@@ -5,11 +5,13 @@
 //! filesystem and activation can rename instead of copy. They exist only through a
 //! [`WriteGuard`], so nothing here can point next to a real D2R installation.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use super::journal::{clean_backup_path, journal_path, progress_path, sibling};
+use super::lock::lock_path;
 use crate::catalog::Archive;
 use crate::contract::{ErrorCode, LauncherError, RelativePath, WriteGuard};
+use crate::game::detect::same_folder_key;
 
 /// The transaction's sibling paths of one guarded product root.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,22 +26,17 @@ pub struct TransactionPaths {
 
 impl TransactionPaths {
     pub fn of(guard: &WriteGuard) -> Self {
-        let root = guard.root();
-        let sibling = |suffix: &str| {
-            let mut name: OsString = root
-                .file_name()
-                .expect("a guarded root always has a name")
-                .to_owned();
-            name.push(suffix);
-            root.with_file_name(name)
-        };
+        Self::for_root(guard.root())
+    }
+
+    fn for_root(root: &Path) -> Self {
         Self {
-            staging: sibling(".resurrected-staging"),
-            backup: sibling(".resurrected-backup"),
-            clean_install_backup: sibling(".resurrected-clean-install-backup"),
+            staging: sibling(root, ".resurrected-staging"),
+            backup: sibling(root, ".resurrected-backup"),
+            clean_install_backup: sibling(root, ".resurrected-clean-install-backup"),
             // Same name as the journal's archive path, so `CleanedUp` removes it.
-            archive: sibling(".resurrected-archive"),
-            download_partial: sibling(".resurrected-download.partial"),
+            archive: sibling(root, ".resurrected-archive"),
+            download_partial: sibling(root, ".resurrected-download.partial"),
             packs: pack_cache(root),
         }
     }
@@ -86,9 +83,54 @@ impl TransactionPaths {
 /// [`TransactionPaths::packs`] of the product root `root`, for inspection, which
 /// has no guard yet.
 pub fn pack_cache(root: &Path) -> PathBuf {
-    let mut name: OsString = root.file_name().unwrap_or_default().to_owned();
-    name.push(".resurrected-packs");
-    root.with_file_name(name)
+    sibling(root, ".resurrected-packs")
+}
+
+/// Product roots share a parent with their transaction paths.
+pub(crate) fn conflicting_roots(a: &Path, b: &Path) -> bool {
+    if same_folder_key(a) == same_folder_key(b) {
+        return true;
+    }
+    let (Some(parent_a), Some(parent_b)) = (a.parent(), b.parent()) else {
+        return false;
+    };
+    if same_folder_key(parent_a) != same_folder_key(parent_b) {
+        return false;
+    }
+    let name = |p: &Path| {
+        p.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_uppercase()
+    };
+    let claims = |root: &Path, other: &Path| {
+        let paths = TransactionPaths::for_root(root);
+        let journal = journal_path(root);
+        let progress = progress_path(root);
+        let candidate = name(other);
+        let backup = name(&clean_backup_path(root, 0));
+        let is_labelled_backup = candidate
+            .strip_prefix(backup.trim_end_matches('0'))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        is_labelled_backup
+            || [
+                root,
+                &paths.staging,
+                &paths.backup,
+                &paths.clean_install_backup,
+                &paths.archive,
+                &paths.download_partial,
+                &paths.packs,
+                &lock_path(root),
+                &journal,
+                &progress,
+                &sibling(&journal, ".tmp"),
+                &sibling(&progress, ".tmp"),
+            ]
+            .into_iter()
+            .any(|p| name(p) == candidate)
+    };
+    claims(a, b) || claims(b, a)
 }
 
 /// `archive`'s file in the pack cache `cache`.

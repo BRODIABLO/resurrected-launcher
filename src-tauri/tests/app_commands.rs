@@ -4,6 +4,8 @@
 //! spawning) and a fake [`Desktop`] (folder picker, browser). Nothing here touches
 //! a real D2R installation or starts a real process.
 
+#[path = "app_commands/file_lists.rs"]
+mod file_lists;
 mod support;
 
 use std::fs;
@@ -13,12 +15,13 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use resurrected_launcher_lib::app::CatalogRelease;
 use resurrected_launcher_lib::app::{
     self, CachedReleases, CatalogState, Desktop, InspectionView, Launcher, LocationView,
     ProductState, RecoveryView, Release, ReleaseNotes, Releases, StartupFailed, OUTCOME_EVENT,
     PROGRESS_EVENT, STATE_EVENT,
 };
-use resurrected_launcher_lib::catalog::{GameBuild, Platform, ReleaseManifest};
+use resurrected_launcher_lib::catalog::{CatalogManifest, GameBuild, Platform, ReleaseManifest};
 use resurrected_launcher_lib::contract::{
     ErrorCode, GameLocation, LauncherError, OperationKind, Phase, ProductId, ProgressEvent,
     Readiness, RelativePath, RunningGame, Versioned, CONTRACT_VERSION, LOADER_DOWNLOAD_PAGE,
@@ -47,12 +50,13 @@ impl Releases for FixtureReleases {
         &self,
         _: &mut StateStore,
         product: &ProductId,
-    ) -> Result<Release, LauncherError> {
+    ) -> Result<CatalogRelease, LauncherError> {
         let all = self.0.lock().unwrap();
         all.iter()
             .rev()
             .find(|r| &r.manifest.product_id == product)
             .cloned()
+            .map(Into::into)
             .ok_or_else(|| {
                 LauncherError::new(ErrorCode::MetadataInvalid, "nothing published (offline)")
             })
@@ -62,7 +66,7 @@ impl Releases for FixtureReleases {
         &self,
         _: &mut StateStore,
         record: &InstalledRelease,
-    ) -> Result<Release, LauncherError> {
+    ) -> Result<CatalogRelease, LauncherError> {
         if let Some((entered, release)) = self.1.lock().unwrap().take() {
             entered.send(()).unwrap();
             release.recv().unwrap();
@@ -72,7 +76,8 @@ impl Releases for FixtureReleases {
             .iter()
             .find(|r| r.manifest.release_id == record.release_id)
             .expect("fixture release")
-            .clone())
+            .clone()
+            .into())
     }
 
     /// Every other published release of the product, like the cached manifests.
@@ -81,12 +86,13 @@ impl Releases for FixtureReleases {
         _: &Mutex<StateStore>,
         product: &ProductId,
         release_id: &str,
-    ) -> Vec<ReleaseManifest> {
+    ) -> Vec<CatalogManifest> {
         let all = self.0.lock().unwrap();
         all.iter()
             .map(|r| &r.manifest)
             .filter(|m| &m.product_id == product && m.release_id != release_id)
             .cloned()
+            .map(CatalogManifest::Inline)
             .collect()
     }
 }
@@ -235,17 +241,21 @@ const OFFLINE_FEED: &str = "https://feed.fixtures.invalid/feed.json";
 struct Shared(Arc<FixtureReleases>);
 
 impl Releases for Shared {
-    fn recommended(&self, s: &mut StateStore, p: &ProductId) -> Result<Release, LauncherError> {
+    fn recommended(
+        &self,
+        s: &mut StateStore,
+        p: &ProductId,
+    ) -> Result<CatalogRelease, LauncherError> {
         self.0.recommended(s, p)
     }
     fn installed(
         &self,
         s: &mut StateStore,
         r: &InstalledRelease,
-    ) -> Result<Release, LauncherError> {
+    ) -> Result<CatalogRelease, LauncherError> {
         self.0.installed(s, r)
     }
-    fn earlier(&self, s: &Mutex<StateStore>, p: &ProductId, id: &str) -> Vec<ReleaseManifest> {
+    fn earlier(&self, s: &Mutex<StateStore>, p: &ProductId, id: &str) -> Vec<CatalogManifest> {
         self.0.earlier(s, p, id)
     }
 }
@@ -365,11 +375,11 @@ impl Rig {
     }
 
     fn on(host: Box<dyn Host>) -> Self {
-        Self::tuned(host, |_| {})
+        Self::tuned(host, |_, _| {})
     }
 
     /// Like [`Rig::on`], with `tune` applied to the launcher before it is mounted.
-    fn tuned(host: Box<dyn Host>, tune: impl FnOnce(&mut Launcher)) -> Self {
+    fn tuned(host: Box<dyn Host>, tune: impl FnOnce(&mut Launcher, &FixtureServer)) -> Self {
         let server = FixtureServer::start();
         let game = DisposableGame::new();
         fake_game_files(game.d2r());
@@ -385,7 +395,7 @@ impl Rig {
             &fake,
             &desktop,
         );
-        tune(&mut l);
+        tune(&mut l, &server);
         let (webview, outcomes, progress, states) = mount(l);
         Self {
             game,
@@ -1588,7 +1598,7 @@ fn a_crashed_loader_with_nothing_following_is_flagged_without_the_grace() {
     // The grace is for a loader that exited 0 after handing off; a non-zero exit
     // is a crash, so the watch must not wait the grace out. The exit code is only
     // known once the loader has exited, so it is decided when the root empties.
-    let rig = Rig::tuned(Box::new(SystemHost), |l| {
+    let rig = Rig::tuned(Box::new(SystemHost), |l, _| {
         l.handoff_grace = Duration::from_secs(20)
     });
     rig.install(PD2R_1);
@@ -1616,7 +1626,7 @@ fn a_crash_inside_the_startup_window_is_flagged_even_when_the_grace_runs_past_it
     // The window runs from the moment the root went empty, not from the end of
     // the grace: with a 3 s grace and a 3 s window, a game gone after about 1 s
     // is flagged (it used to be measured at about 4 s).
-    let rig = Rig::tuned(Box::new(SystemHost), |l| {
+    let rig = Rig::tuned(Box::new(SystemHost), |l, _| {
         l.handoff_grace = Duration::from_secs(3);
         l.startup_window = Duration::from_secs(3);
     });

@@ -15,6 +15,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use resurrected_launcher_lib::app::CatalogRelease;
 use resurrected_launcher_lib::app::{
     self, CatalogState, Desktop, InspectionView, Launcher, ProductState, Release, Releases,
     OUTCOME_EVENT, STATE_EVENT,
@@ -192,7 +193,11 @@ impl Desktop for GateDesktop {
 pub struct GateReleases(pub Arc<Mutex<Vec<Release>>>);
 
 impl Releases for GateReleases {
-    fn recommended(&self, _: &mut StateStore, p: &ProductId) -> Result<Release, LauncherError> {
+    fn recommended(
+        &self,
+        _: &mut StateStore,
+        p: &ProductId,
+    ) -> Result<CatalogRelease, LauncherError> {
         self.0
             .lock()
             .unwrap()
@@ -200,6 +205,7 @@ impl Releases for GateReleases {
             .rev()
             .find(|r| &r.manifest.product_id == p)
             .cloned()
+            .map(Into::into)
             .ok_or_else(|| LauncherError::new(ErrorCode::MetadataInvalid, "nothing published"))
     }
 
@@ -207,13 +213,14 @@ impl Releases for GateReleases {
         &self,
         _: &mut StateStore,
         record: &InstalledRelease,
-    ) -> Result<Release, LauncherError> {
+    ) -> Result<CatalogRelease, LauncherError> {
         self.0
             .lock()
             .unwrap()
             .iter()
             .find(|r| r.manifest.release_id == record.release_id)
             .cloned()
+            .map(Into::into)
             .ok_or_else(|| LauncherError::new(ErrorCode::MetadataInvalid, "not published"))
     }
 }

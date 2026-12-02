@@ -49,8 +49,8 @@ pub use game::{
 };
 pub use news::{product_pages, NewsItem, NewsState, COMMUNITY_URL, DEFAULT_NEWS_URL};
 pub use operations::{
-    CachedReleases, ConflictView, InspectionView, Launcher, RecoveryView, Refusal, Release,
-    ReleaseSummary, Releases, OUTCOME_EVENT, PROGRESS_EVENT,
+    CachedReleases, CatalogRelease, ConflictView, InspectionView, Launcher, RecoveryView, Refusal,
+    Release, ReleaseSummary, Releases, OUTCOME_EVENT, PROGRESS_EVENT,
 };
 pub use selfupdate::{
     begin_quit, SelfUpdateStatus, SelfUpdater, SystemUpdateHost, UpdateHost, RELEASE_PAGE,

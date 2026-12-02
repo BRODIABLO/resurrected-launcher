@@ -553,7 +553,7 @@ fn skipped_save_breaking_release_in_history_is_refused_without_acknowledgement()
     skipped.release_id = "pd2r-skipped".into();
     skipped.release_date = "2099-01-02".into();
     skipped.saves.incompatibility_notice = Some("Saves break.".into());
-    let history = [skipped];
+    let history = [skipped.metadata];
     let before = tree(&root);
 
     for kind in [Update, CleanInstall] {

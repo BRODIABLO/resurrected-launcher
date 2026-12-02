@@ -190,6 +190,7 @@ fn require_public(url: &str, public_only: bool) -> Result<(), LauncherError> {
 pub struct Downloader {
     agent: ureq::Agent,
     public_only: bool,
+    fixture_origin: Option<(String, String)>,
     /// Tests only: replaces the whole-request deadline.
     #[cfg(test)]
     deadline_override: Option<Duration>,
@@ -228,9 +229,18 @@ impl Downloader {
         Self {
             agent,
             public_only: false,
+            fixture_origin: None,
             #[cfg(test)]
             deadline_override: None,
         }
+    }
+
+    /// Route a public-looking fixture origin to a loopback HTTPS fixture server.
+    #[doc(hidden)]
+    pub fn with_fixture_origin(mut self, origin: &str, local: &str) -> Self {
+        assert!(!self.public_only && local.starts_with("https://127.0.0.1:"));
+        self.fixture_origin = Some((origin.to_owned(), local.to_owned()));
+        self
     }
 
     /// `deadline` bounds each request hop, headers and body together.
@@ -245,9 +255,13 @@ impl Downloader {
         for _ in 0..=MAX_REDIRECTS {
             require_https(&url)?;
             require_public(&url, self.public_only)?;
+            let fixture_url = self.fixture_origin.as_ref().and_then(|(origin, local)| {
+                let path = url.strip_prefix(origin)?;
+                path.starts_with('/').then(|| format!("{local}{path}"))
+            });
             let response = self
                 .agent
-                .get(&url)
+                .get(fixture_url.as_ref().unwrap_or(&url))
                 .config()
                 .timeout_global(Some(deadline))
                 .timeout_per_read(Some(deadline.min(READ_STALL)))
@@ -832,7 +846,7 @@ pub(crate) mod tests {
         for bad in [
             "https://127.0.0.1/x",
             "https://[::1]/x",
-            "https://10.0.0.1/x",
+            "https://192.0.2.1/x",
             "https://example.org:8443/x",
             "https://localhost/x",
             "https://router.localhost/x",

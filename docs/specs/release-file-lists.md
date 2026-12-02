@@ -1,6 +1,6 @@
 # Release manifest schema 5 with per-pack file lists
 
-Proposed for [launcher #304](https://github.com/synpoox/resurrected-launcher/issues/304). Review and approve this contract before implementation. [Shared fixtures](../../fixtures/catalog/file-lists/README.md) define the byte-level examples for the launcher and toolkit.
+The contract for [launcher #304](https://github.com/synpoox/resurrected-launcher/issues/304) was approved in [PR #309](https://github.com/synpoox/resurrected-launcher/pull/309). [Shared fixtures](../../fixtures/catalog/file-lists/README.md) define the byte-level examples for the launcher and [toolkit #380](https://github.com/synpoox/d2rAI-toolkit/issues/380).
 
 ## Wire format and compatibility
 
@@ -80,7 +80,7 @@ Schema-3 and schema-4 installs need no record rewrite when upgrading the launche
 
 ## Delivery checks
 
-Extend `validate-release` to require every schema-5 file list, including reused ones, as local bytes, and run the same descriptor and combined-inventory checks as the launcher. Retain the schema-3/4 CLI contract and archive checks, including explicit reused archive coverage. Validation of metadata by itself still must state when archive bytes were not checked.
+`validate-release` takes `--file-lists <dir>` for schema 5. Supply every referenced list, including reused ones. It applies the same descriptor and combined-inventory checks as the launcher. Schema-3/4 CLI arguments and archive checks still apply, including explicit reused archive coverage. Metadata-only validation reports when archive bytes were not checked.
 
 For each of schemas 3, 4 and 5, exercise fresh install, no-op, a layout-only update, a skipped-version update, repair, rollback and interruption recovery. For schema 5, interrupt before and after inventory resolution. Test same-product updates from 3 to 5 and 4 to 5 and rollback to the earlier release. Cover mixed-schema products, cache corruption and pruning, and cross-pack collisions.
 

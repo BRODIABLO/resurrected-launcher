@@ -29,7 +29,8 @@ use super::lock::OperationLock;
 use super::preflight::{self, Host, SpaceNeeds};
 use crate::contract::{
     Boundary, EntryOnDisk, ErrorCode, FaultInjector, FaultPoint, InjectedFault, LauncherError,
-    OperationKind, PlannedCopy, PlannedRename, RelativePath, WriteGuard, DISPOSABLE_SENTINEL,
+    OperationKind, PlannedCopy, PlannedRename, ProductId, RelativePath, WriteGuard,
+    DISPOSABLE_SENTINEL,
 };
 
 /// How often a multi-entry step rewrites its per-entry progress hint.
@@ -49,6 +50,9 @@ pub enum RecordChange {
 /// idempotent: recovery repeats it if a crash hid whether it finished.
 pub trait InstalledRecordSink {
     fn commit(&self, product_root: &Path, change: &RecordChange) -> Result<(), LauncherError>;
+    fn check_recovery(&self, _plan: &Plan) -> Result<(), LauncherError> {
+        Ok(())
+    }
 }
 
 /// What the transaction does, decided by the caller (#37) before it opens. Paths
@@ -57,6 +61,9 @@ pub trait InstalledRecordSink {
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub kind: OperationKind,
+    /// Present for transactions involving a schema-5 release, even on uninstall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_id: Option<ProductId>,
     /// Managed regular files moved `L` -> `B` (replaced or removed). Never player
     /// or unknown files.
     pub to_backup: Vec<RelativePath>,
@@ -600,6 +607,7 @@ pub fn recover(product_root: &Path, ctx: &Context) -> Result<Recovery, LauncherE
     let Some(j) = Journal::load(guard.root())? else {
         return Ok(Recovery::Nothing);
     };
+    ctx.sink.check_recovery(&j.plan)?;
     let mut tx = Tx { j, ctx };
     // A game started since the caller's check would hold managed files open;
     // refuse before touching anything, so the journal stays for a retry.

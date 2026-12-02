@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use super::detect::{is_link, D2R_EXE};
 use super::GameHost;
-use crate::catalog::ReleaseManifest;
+use crate::catalog::ReleaseMetadata;
 use crate::contract::{
     ErrorCode, GameLocation, LauncherError, Readiness, RunningGame, Sha256Digest,
 };
@@ -30,9 +30,9 @@ pub struct Facts<'a> {
     /// installed-release record. The caller fails with
     /// [`crate::contract::ErrorCode::MetadataInvalid`] itself when a record exists
     /// but its manifest is unavailable; it never passes `None` for that.
-    pub installed: Option<&'a ReleaseManifest>,
+    pub installed: Option<&'a ReleaseMetadata>,
     /// The feed's recommended release, `None` offline or when metadata is invalid.
-    pub recommended: Option<&'a ReleaseManifest>,
+    pub recommended: Option<&'a ReleaseMetadata>,
     /// An interrupted transaction journal exists for this product.
     pub recovery_pending: bool,
     /// The installed-release record is not verified: a Repair started and did
@@ -99,7 +99,7 @@ pub fn assess(
         return Ok(Readiness::NotInstalled);
     };
     // Only entries that pin a stamp gate; a manifest with none checks no build.
-    let supports = |m: &ReleaseManifest| {
+    let supports = |m: &ReleaseMetadata| {
         let mut pinned = m
             .compatibility
             .game_builds
@@ -156,7 +156,7 @@ pub fn assess(
 /// The first loader reason Play is refused against `manifest` (`update_fixes` unset), if any.
 fn loader_issue(
     root: &Path,
-    manifest: &ReleaseManifest,
+    manifest: &ReleaseMetadata,
     cache: &BuildHashCache,
     host: &dyn GameHost,
 ) -> Result<Option<Readiness>, LauncherError> {

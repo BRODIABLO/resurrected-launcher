@@ -100,7 +100,7 @@ pub const LOOT_FILTER: &str = "lootfilter/default.filter";
 /// An optional plugin the player added; unknown to every manifest.
 pub const UNKNOWN_PLUGIN: &str = "d2rloader/plugins/player-optional.dll";
 
-const FIXTURE_HOST: &str = "https://fixtures.example.org";
+pub const FIXTURE_HOST: &str = "https://fixtures.example.org";
 
 fn products_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/products")
@@ -668,6 +668,7 @@ pub struct FixtureServer {
     cert: Vec<u8>,
     routes: Routes,
     hits: Arc<Mutex<Vec<String>>>,
+    responses: Arc<Mutex<Vec<(String, usize)>>>,
 }
 
 impl Default for FixtureServer {
@@ -700,11 +701,21 @@ impl FixtureServer {
             cert,
             routes: Routes::default(),
             hits: Arc::default(),
+            responses: Arc::default(),
         };
-        let (routes, hits) = (server.routes.clone(), server.hits.clone());
+        let (routes, hits, responses) = (
+            server.routes.clone(),
+            server.hits.clone(),
+            server.responses.clone(),
+        );
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (config, routes, hits) = (config.clone(), routes.clone(), hits.clone());
+                let (config, routes, hits, responses) = (
+                    config.clone(),
+                    routes.clone(),
+                    hits.clone(),
+                    responses.clone(),
+                );
                 std::thread::spawn(move || {
                     let conn = rustls::ServerConnection::new(config).unwrap();
                     let mut tls = rustls::StreamOwned::new(conn, stream);
@@ -718,7 +729,10 @@ impl FixtureServer {
                             .get_mut(&path)
                             .and_then(|r| r.once.pop_front().or_else(|| r.always.clone()))
                     };
-                    respond(&mut tls, reply.unwrap_or(Reply::Status(404)), port);
+                    let reply = reply.unwrap_or(Reply::Status(404));
+                    if let Some(bytes) = respond(&mut tls, reply, port) {
+                        responses.lock().unwrap().push((path, bytes));
+                    }
                 });
             }
         });
@@ -826,6 +840,11 @@ impl FixtureServer {
     pub fn hits(&self) -> Vec<String> {
         self.hits.lock().unwrap().clone()
     }
+
+    /// Completed response bodies actually written by the HTTPS fixture server.
+    pub fn responses(&self) -> Vec<(String, usize)> {
+        self.responses.lock().unwrap().clone()
+    }
 }
 
 /// Reads the request line and headers; returns the path.
@@ -851,11 +870,14 @@ fn head(tls: &mut Tls, status: &str, extra: &str, length: usize) {
     let _ = tls.write_all(head.as_bytes());
 }
 
-fn respond(tls: &mut Tls, reply: Reply, port: u16) {
+fn respond(tls: &mut Tls, reply: Reply, port: u16) -> Option<usize> {
+    let mut sent = None;
     match reply {
         Reply::Body(body) => {
             head(tls, "200 OK", "", body.len());
-            let _ = tls.write_all(&body);
+            if tls.write_all(&body).is_ok() {
+                sent = Some(body.len());
+            }
         }
         Reply::Truncated { body, after } => {
             head(tls, "200 OK", "", body.len());
@@ -886,9 +908,10 @@ fn respond(tls: &mut Tls, reply: Reply, port: u16) {
             let _ = tls.flush();
             // Linger 0 makes close send RST instead of FIN; no close_notify either.
             let _ = socket2::SockRef::from(&tls.sock).set_linger(Some(Duration::ZERO));
-            return;
+            return None;
         }
     }
     tls.conn.send_close_notify();
     let _ = tls.flush();
+    sent
 }

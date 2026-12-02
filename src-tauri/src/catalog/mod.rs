@@ -15,6 +15,7 @@
 mod check;
 mod error;
 mod feed;
+mod file_lists;
 mod manifest;
 pub mod news;
 mod sync;
@@ -25,9 +26,11 @@ pub use feed::{
     old_launcher_size_note, Availability, Feed, FeedProduct, ReleasePointer, MAX_MANIFEST_SIZE,
     MAX_SCHEMA3_MANIFEST_SIZE,
 };
+pub use file_lists::{FileListManifest, FileListRef};
+pub(crate) use file_lists::{FileListPack, MAX_SCHEMA5_MANIFEST_SIZE};
 pub use manifest::{
-    Archive, ArchiveFormat, Compatibility, GameBuild, LoaderBuild, Ownership, Pack, Platform,
-    ReleaseManifest, ReleaseStatus, Saves, Setting,
+    Archive, ArchiveFormat, CatalogManifest, Compatibility, GameBuild, LoaderBuild, Ownership,
+    Pack, Platform, ReleaseManifest, ReleaseMetadata, ReleaseStatus, Saves, Setting,
 };
 pub use sync::{
     apply, fetch, manifest_identity, refresh, CachedSha, Fetch, Fetched, DEFAULT_FEED_URL,
@@ -42,7 +45,7 @@ pub const FEED_SCHEMA_VERSION: u32 = 3;
 /// Release manifest schemas this launcher reads: 3 (one complete archive) and 4
 /// (content-addressed packs, `docs/specs/release-packs.md`). Older is invalid; newer
 /// means a launcher update is required.
-pub const MANIFEST_SCHEMA_VERSIONS: std::ops::RangeInclusive<u32> = 3..=4;
+pub const MANIFEST_SCHEMA_VERSIONS: std::ops::RangeInclusive<u32> = 3..=5;
 
 #[cfg(test)]
 mod save_format_tests;

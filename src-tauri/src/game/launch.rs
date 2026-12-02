@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::process::running_under;
 use super::GameHost;
-use crate::catalog::ReleaseManifest;
+use crate::catalog::ReleaseMetadata;
 use crate::contract::{ErrorCode, GameLocation, LauncherError, Readiness, RunningGame};
 use crate::install::journal::refuse_pending_journal;
 use crate::install::plan::product_root;
@@ -28,7 +28,7 @@ use crate::install::plan::product_root;
 /// [`crate::contract::ErrorCode::LaunchFailed`].
 pub fn play(
     location: &GameLocation,
-    manifest: &ReleaseManifest,
+    manifest: &ReleaseMetadata,
     readiness: &Readiness,
     host: &dyn GameHost,
 ) -> Result<RunningGame, LauncherError> {

@@ -4,6 +4,7 @@
 //! location, release manifests, the downloader, 7-Zip) is native state.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -14,7 +15,10 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::catalog::DEFAULT_FEED_URL;
-use crate::catalog::{manifest_identity, Availability, Feed, ReleaseManifest, FEED_IDENTITY};
+use crate::catalog::{
+    manifest_identity, Availability, CatalogManifest, Feed, ReleaseManifest, ReleaseMetadata,
+    FEED_IDENTITY, MAX_SCHEMA5_MANIFEST_SIZE,
+};
 use crate::contract::{
     Boundary, CancelRequest, ErrorCode, FaultInjector, FaultPoint, GameLocation, InjectedFault,
     LauncherError, NoFaults, OperationKind, OperationOutcome, OperationRequest, OutcomeReport,
@@ -25,11 +29,13 @@ use crate::game::readiness::BuildHashCache;
 use crate::game::GameHost;
 use crate::install::download::Downloader;
 use crate::install::extract::SevenZip;
+use crate::install::journal::refuse_pending_journal;
 use crate::install::ops::{self, Env};
+use crate::install::paths::conflicting_roots;
 use crate::install::plan::{self, Conflict, Inspection, Request};
 use crate::install::preflight::Host;
 use crate::install::transaction::Recovery;
-use crate::state::{InstalledRelease, StateStore};
+use crate::state::{FileListCache, InstalledRelease, StateStore};
 
 use super::game::{CatalogState, Desktop, StartupFailed, HANDOFF_GRACE, STARTUP_WINDOW};
 use super::settings::Exported;
@@ -47,9 +53,20 @@ pub const OUTCOME_EVENT: &str = "operation-outcome";
 
 /// A validated release manifest and the SHA-256 of its bytes.
 #[derive(Debug, Clone)]
-pub struct Release {
-    pub manifest: ReleaseManifest,
+pub struct Release<M = ReleaseManifest> {
+    pub manifest: M,
     pub sha256: Sha256Digest,
+}
+
+pub type CatalogRelease = Release<CatalogManifest>;
+
+impl From<Release> for CatalogRelease {
+    fn from(release: Release) -> Self {
+        Self {
+            manifest: CatalogManifest::Inline(release.manifest),
+            sha256: release.sha256,
+        }
+    }
 }
 
 /// Where commands get release manifests. Production: [`CachedReleases`]; tests
@@ -60,13 +77,13 @@ pub trait Releases: Send + Sync {
         &self,
         state: &mut StateStore,
         product: &ProductId,
-    ) -> Result<Release, LauncherError>;
+    ) -> Result<CatalogRelease, LauncherError>;
     /// The manifest of the release `record` says is installed.
     fn installed(
         &self,
         state: &mut StateStore,
         record: &InstalledRelease,
-    ) -> Result<Release, LauncherError>;
+    ) -> Result<CatalogRelease, LauncherError>;
     /// Every other release manifest of `product` the launcher holds, except
     /// `release_id`: clean install's evidence of what older releases shipped
     /// (#134). Unreadable or invalid ones are skipped. Takes State unlocked: the
@@ -76,7 +93,7 @@ pub trait Releases: Send + Sync {
         _state: &Mutex<StateStore>,
         _product: &ProductId,
         _release_id: &str,
-    ) -> Vec<ReleaseManifest> {
+    ) -> Vec<CatalogManifest> {
         Vec::new()
     }
     /// Prepares later reads without holding `state` for long. Default: nothing.
@@ -89,7 +106,7 @@ pub trait Releases: Send + Sync {
 /// outside the State lock and drops the rest.
 #[derive(Default)]
 pub struct CachedReleases {
-    parsed: Mutex<HashMap<Sha256Digest, Arc<ReleaseManifest>>>,
+    parsed: Mutex<HashMap<Sha256Digest, Arc<CatalogManifest>>>,
     /// Manifest parses so far, for tests.
     parses: AtomicUsize,
     /// Runs before each parse, for tests.
@@ -106,7 +123,7 @@ pub(super) fn invalid(why: impl Into<String>) -> LauncherError {
 }
 
 impl CachedReleases {
-    fn parsed(&self) -> MutexGuard<'_, HashMap<Sha256Digest, Arc<ReleaseManifest>>> {
+    fn parsed(&self) -> MutexGuard<'_, HashMap<Sha256Digest, Arc<CatalogManifest>>> {
         self.parsed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -115,7 +132,7 @@ impl CachedReleases {
         &self,
         state: &mut StateStore,
         identity: &str,
-    ) -> Option<Result<(Sha256Digest, Arc<ReleaseManifest>), LauncherError>> {
+    ) -> Option<Result<(Sha256Digest, Arc<CatalogManifest>), LauncherError>> {
         let (sha256, _) = state.cached_blob(identity)?;
         if let Some(m) = self.parsed().get(&sha256) {
             return Some(Ok((sha256, Arc::clone(m))));
@@ -127,20 +144,20 @@ impl CachedReleases {
         )
     }
 
-    fn parse_bytes(&self, bytes: &[u8]) -> Result<ReleaseManifest, LauncherError> {
+    fn parse_bytes(&self, bytes: &[u8]) -> Result<CatalogManifest, LauncherError> {
         #[cfg(test)]
         if let Some(hook) = &self.on_parse {
             hook();
         }
         self.parses.fetch_add(1, Ordering::Relaxed);
-        Ok(ReleaseManifest::parse(bytes)?)
+        Ok(CatalogManifest::parse(bytes)?)
     }
 
     fn parse(
         &self,
         sha256: Sha256Digest,
         bytes: &[u8],
-    ) -> Result<Arc<ReleaseManifest>, LauncherError> {
+    ) -> Result<Arc<CatalogManifest>, LauncherError> {
         let m = Arc::new(self.parse_bytes(bytes)?);
         self.parsed().insert(sha256, Arc::clone(&m));
         Ok(m)
@@ -148,7 +165,7 @@ impl CachedReleases {
 
     /// The blob at `path`, read without holding State and checked against
     /// `sha256`; `None` when it is gone, damaged or invalid by then.
-    fn read_blob(&self, sha256: Sha256Digest, path: &Path) -> Option<ReleaseManifest> {
+    fn read_blob(&self, sha256: Sha256Digest, path: &Path) -> Option<CatalogManifest> {
         let bytes = std::fs::read(path).ok()?;
         if Sha256Digest::from_bytes(Sha256::digest(&bytes).into()) != Some(sha256) {
             return None;
@@ -162,7 +179,7 @@ impl CachedReleases {
         product: &ProductId,
         release_id: &str,
         sha256: &Sha256Digest,
-    ) -> Result<Release, LauncherError> {
+    ) -> Result<CatalogRelease, LauncherError> {
         let unavailable = || metadata(format!("release manifest {release_id} is not available"));
         let (sha, manifest) = self
             .manifest(state, &manifest_identity(product, release_id))
@@ -185,7 +202,7 @@ impl Releases for CachedReleases {
         &self,
         state: &mut StateStore,
         product: &ProductId,
-    ) -> Result<Release, LauncherError> {
+    ) -> Result<CatalogRelease, LauncherError> {
         let bytes = state
             .cached("feed")
             .ok_or_else(|| metadata("the release feed is not available".into()))?
@@ -214,7 +231,7 @@ impl Releases for CachedReleases {
         &self,
         state: &mut StateStore,
         record: &InstalledRelease,
-    ) -> Result<Release, LauncherError> {
+    ) -> Result<CatalogRelease, LauncherError> {
         self.cached_manifest(
             state,
             &record.product_id,
@@ -228,7 +245,7 @@ impl Releases for CachedReleases {
         state: &Mutex<StateStore>,
         product: &ProductId,
         release_id: &str,
-    ) -> Vec<ReleaseManifest> {
+    ) -> Vec<CatalogManifest> {
         let prefix = format!("manifest/{}/", product.0);
         let blobs: Vec<_> = {
             let state = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -284,6 +301,7 @@ pub struct Launcher {
     pub state: Mutex<StateStore>,
     pub releases: Box<dyn Releases>,
     pub downloader: Downloader,
+    file_lists: FileListCache,
     pub seven_zip: SevenZip,
     pub host: Box<dyn Host>,
     pub game: Box<dyn GameHost>,
@@ -328,6 +346,7 @@ pub struct Launcher {
 pub(super) struct Running {
     /// Started operations: cancel flag and kind.
     pub(super) ops: HashMap<ProductId, (Arc<AtomicBool>, OperationKind)>,
+    roots: HashMap<ProductId, (PathBuf, u32)>,
     /// Products whose restart recovery is running.
     pub(super) recovering: HashSet<ProductId>,
     /// Set for good by Quit: `AppHandle::exit` only requests the exit, so nothing
@@ -433,7 +452,7 @@ struct Resolved {
     release: Release,
     installed: Option<Release>,
     earlier: Vec<ReleaseManifest>,
-    history: Vec<ReleaseManifest>,
+    history: Vec<ReleaseMetadata>,
     acknowledge_save_breaking: bool,
     consent_clean_install: bool,
 }
@@ -455,6 +474,43 @@ impl Resolved {
 }
 
 impl Launcher {
+    fn recovery_manifest(
+        &self,
+        product: &ProductId,
+        d2r: &Path,
+    ) -> Result<CatalogManifest, LauncherError> {
+        let current = self.manifest_of(product)?.manifest;
+        if current.schema_version != 5
+            || refuse_pending_journal(&plan::product_root(d2r, &current)).is_err()
+            || locked(&self.state)?.installed_release(product).is_some()
+        {
+            return Ok(current);
+        }
+
+        // A first install can leave a journal before a record exists. A later
+        // recommendation may point to a different root. Check cached roots of
+        // this product without resolving their lists.
+        let earlier = self
+            .releases
+            .earlier(&self.state, product, &current.release_id);
+        let mut pending = earlier
+            .into_iter()
+            .filter(|m| refuse_pending_journal(&plan::product_root(d2r, m)).is_err());
+        let Some(release) = pending.next() else {
+            return Ok(current);
+        };
+        if pending.any(|other| {
+            other.install_root.as_str().to_uppercase()
+                != release.install_root.as_str().to_uppercase()
+        }) {
+            return Err(LauncherError::new(
+                ErrorCode::RecoveryRequired,
+                "more than one interrupted installation for this product",
+            ));
+        }
+        Ok(release)
+    }
+
     pub fn new(
         state: StateStore,
         releases: Box<dyn Releases>,
@@ -464,7 +520,9 @@ impl Launcher {
         game: Box<dyn GameHost>,
         desktop: Box<dyn Desktop>,
     ) -> Self {
+        let file_lists = state.file_list_cache();
         Self {
+            file_lists,
             state: Mutex::new(state),
             releases,
             downloader,
@@ -552,7 +610,12 @@ impl Launcher {
     /// The D2R location from Preferences and the manifests `req` acts on: the
     /// recommended release for install, adopt, update and clean install; the
     /// installed one for repair and uninstall.
-    fn resolve(&self, req: &OperationRequest) -> Result<Resolved, LauncherError> {
+    fn resolve(
+        &self,
+        req: &OperationRequest,
+        cancel: &AtomicBool,
+        reserve_root: bool,
+    ) -> Result<Resolved, LauncherError> {
         use OperationKind::*;
         let (d2r, installed, release) = {
             let mut state = locked(&self.state)?;
@@ -572,18 +635,59 @@ impl Launcher {
             };
             (d2r, installed, release)
         };
-        let earlier = if req.kind == CleanInstall {
-            let id = &release.manifest.release_id;
-            self.releases.earlier(&self.state, &req.product_id, id)
+        if installed.as_ref().is_some_and(|old| {
+            (old.manifest.schema_version == 5 || release.manifest.schema_version == 5)
+                && old.manifest.install_root.as_str().to_uppercase()
+                    != release.manifest.install_root.as_str().to_uppercase()
+        }) {
+            return Err(metadata(
+                "a release cannot change its installed product root".into(),
+            ));
+        }
+        self.check_product_root(&d2r, &release.manifest, reserve_root)?;
+        let resolving_history =
+            installed.is_some() && matches!(req.kind, Install | Update | CleanInstall);
+        let earlier = if req.kind == CleanInstall || resolving_history {
+            self.releases
+                .earlier(&self.state, &req.product_id, &release.manifest.release_id)
         } else {
             Vec::new()
         };
-        let history = if installed.is_some() && matches!(req.kind, Install | Update | CleanInstall)
-        {
-            let id = &release.manifest.release_id;
-            self.releases.earlier(&self.state, &req.product_id, id)
+        let history = if resolving_history {
+            earlier
+                .iter()
+                .map(|manifest| (**manifest).clone())
+                .collect()
         } else {
             Vec::new()
+        };
+        let earlier = if req.kind == CleanInstall {
+            earlier
+                .into_iter()
+                .filter_map(|manifest| self.resolve_inventory(manifest, false, cancel).ok())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let same = installed
+            .as_ref()
+            .is_some_and(|r| r.sha256 == release.sha256);
+        let allow_network = !req.record_only;
+        let release = Release {
+            manifest: self.resolve_inventory(release.manifest, allow_network, cancel)?,
+            sha256: release.sha256,
+        };
+        let installed = if same {
+            Some(release.clone())
+        } else {
+            installed
+                .map(|r| {
+                    Ok::<_, LauncherError>(Release {
+                        manifest: self.resolve_inventory(r.manifest, allow_network, cancel)?,
+                        sha256: r.sha256,
+                    })
+                })
+                .transpose()?
         };
         Ok(Resolved {
             kind: req.kind,
@@ -595,6 +699,120 @@ impl Launcher {
             acknowledge_save_breaking: req.acknowledge_save_breaking,
             consent_clean_install: req.consent_clean_install,
         })
+    }
+
+    fn resolve_inventory(
+        &self,
+        manifest: CatalogManifest,
+        allow_network: bool,
+        cancel: &AtomicBool,
+    ) -> Result<ReleaseManifest, LauncherError> {
+        match manifest {
+            CatalogManifest::Inline(m) => Ok(m),
+            CatalogManifest::FileLists(m) => m.resolve_packs(|pack| {
+                self.file_lists
+                    .load(pack, allow_network.then_some(&self.downloader), cancel)
+            }),
+        }
+    }
+
+    fn check_product_root(
+        &self,
+        d2r: &Path,
+        metadata: &ReleaseMetadata,
+        reserve: bool,
+    ) -> Result<(), LauncherError> {
+        let mut running = self.running();
+        let root = plan::product_root(d2r, metadata);
+        let check = |other: &ProductId, other_root: &Path, other_schema| {
+            if (metadata.schema_version == 5 || other_schema == 5)
+                && conflicting_roots(&root, other_root)
+            {
+                return Err(LauncherError::new(
+                    ErrorCode::MetadataInvalid,
+                    format!(
+                        "{} conflicts with {}'s product root or transaction paths",
+                        metadata.product_id.0, other.0
+                    ),
+                ));
+            }
+            Ok(())
+        };
+        for (other, (path, schema)) in &running.roots {
+            if *other != metadata.product_id {
+                check(other, path, *schema)?;
+            }
+        }
+        let mut state = locked(&self.state)?;
+        let others: Vec<_> = state
+            .installed_releases()
+            .iter()
+            .filter(|r| {
+                r.product_id != metadata.product_id && (r.is_at(d2r) || r.d2r_location.is_none())
+            })
+            .cloned()
+            .collect();
+        for record in &others {
+            match self.releases.installed(&mut state, record) {
+                Ok(other) => check(
+                    &record.product_id,
+                    &plan::product_root(d2r, &other.manifest),
+                    other.manifest.schema_version,
+                )?,
+                Err(e) if metadata.schema_version == 5 => return Err(e),
+                Err(_) => {}
+            }
+        }
+        if reserve {
+            running
+                .roots
+                .insert(metadata.product_id.clone(), (root, metadata.schema_version));
+        }
+        Ok(())
+    }
+
+    pub(super) fn prune_file_lists(&self) {
+        if !self.file_lists.exists() {
+            return;
+        }
+        let Ok(state) = locked(&self.state) else {
+            return;
+        };
+        let candidates = state.compact_manifest_blobs();
+        drop(state);
+        let mut referenced = HashSet::new();
+        for (digest, path) in &candidates {
+            let mut bytes = Vec::new();
+            let Ok(_) = std::fs::File::open(path).and_then(|f| {
+                f.take(MAX_SCHEMA5_MANIFEST_SIZE + 1)
+                    .read_to_end(&mut bytes)
+            }) else {
+                return;
+            };
+            if bytes.len() as u64 > MAX_SCHEMA5_MANIFEST_SIZE
+                || Sha256Digest::from_bytes(Sha256::digest(&bytes).into()) != Some(*digest)
+            {
+                return;
+            }
+            let Ok(manifest) = CatalogManifest::parse(&bytes) else {
+                return;
+            };
+            if let CatalogManifest::FileLists(m) = manifest {
+                referenced.extend(m.references().map(|r| r.sha256));
+            }
+        }
+        let running = self.running();
+        // With a live or pending transaction, its captured inventory may
+        // predate the current State snapshot. Leave cleanup to a later refresh.
+        if running.refuse_any().is_err() || !self.recovered.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(state) = locked(&self.state) else {
+            return;
+        };
+        if state.compact_manifest_blobs() == candidates {
+            self.file_lists.prune(&referenced);
+        }
     }
 
     /// `record_only`: plan only from the installed-file record, refused when there
@@ -648,7 +866,7 @@ pub struct ReleaseSummary {
 }
 
 impl ReleaseSummary {
-    pub(super) fn of(m: &ReleaseManifest) -> Self {
+    pub(super) fn of(m: &ReleaseMetadata) -> Self {
         Self {
             release_id: m.release_id.clone(),
             display_version: m.display_version.clone(),
@@ -883,7 +1101,7 @@ pub async fn inspect_operation(
     request: Versioned<OperationRequest>,
 ) -> Result<Versioned<InspectionView>, LauncherError> {
     let req = request.into_current()?;
-    let resolved = launcher.resolve(&req)?;
+    let resolved = launcher.resolve(&req, &AtomicBool::new(false), false)?;
     let (insp, token) = launcher.inspect(&resolved, req.record_only)?;
     Ok(Versioned::new(InspectionView::of(
         &req,
@@ -922,7 +1140,7 @@ pub async fn start_operation<R: Runtime>(
     };
     // While reserved the selected D2R root cannot change (#97), so the root
     // resolved and checked here is the one the operation runs on.
-    let resolved = launcher.resolve(&req)?;
+    let resolved = launcher.resolve(&req, &cancel, true)?;
     launcher.refuse_if_game_running(&resolved.d2r)?;
     match launcher.inspect(&resolved, false) {
         Ok((_, token)) if token == inspection_token => {}
@@ -999,7 +1217,9 @@ struct Reservation {
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        self.launcher.running().ops.remove(&self.product_id);
+        let mut running = self.launcher.running();
+        running.ops.remove(&self.product_id);
+        running.roots.remove(&self.product_id);
     }
 }
 
@@ -1073,8 +1293,8 @@ impl Launcher {
             d2r
         };
         let _reserved = Recovering(self, product_id);
-        // Any manifest of the product names its install root.
-        let manifest = self.manifest_of(product_id)?.manifest;
+        let manifest = self.recovery_manifest(product_id, &d2r)?;
+        self.check_product_root(&d2r, &manifest, true)?;
         let cancel = AtomicBool::new(false);
         let host = GameAware {
             host: &*self.host,
@@ -1095,7 +1315,9 @@ struct Recovering<'a>(&'a Launcher, &'a ProductId);
 
 impl Drop for Recovering<'_> {
     fn drop(&mut self) {
-        self.0.running().recovering.remove(self.1);
+        let mut running = self.0.running();
+        running.recovering.remove(self.1);
+        running.roots.remove(self.1);
     }
 }
 

@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
+use resurrected_launcher_lib::app::CatalogRelease;
 use resurrected_launcher_lib::app::{
     self, Desktop, Launcher, Release, Releases, SelfUpdateStatus, SelfUpdater, UpdateHost,
     OUTCOME_EVENT, RELEASE_PAGE, SELF_UPDATE_EVENT,
@@ -203,15 +204,19 @@ impl Desktop for NoDesktop {
 struct Published(Release);
 
 impl Releases for Published {
-    fn recommended(&self, _: &mut StateStore, _: &ProductId) -> Result<Release, LauncherError> {
-        Ok(self.0.clone())
+    fn recommended(
+        &self,
+        _: &mut StateStore,
+        _: &ProductId,
+    ) -> Result<CatalogRelease, LauncherError> {
+        Ok(self.0.clone().into())
     }
     fn installed(
         &self,
         _: &mut StateStore,
         _: &InstalledRelease,
-    ) -> Result<Release, LauncherError> {
-        Ok(self.0.clone())
+    ) -> Result<CatalogRelease, LauncherError> {
+        Ok(self.0.clone().into())
     }
 }
 

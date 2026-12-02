@@ -22,6 +22,14 @@ pub(super) fn parse<T: DeserializeOwned>(
     bytes: &[u8],
     supported: std::ops::RangeInclusive<u32>,
 ) -> Result<T, CatalogError> {
+    parse_with_schema_check(bytes, supported, |_| Ok(()))
+}
+
+pub(super) fn parse_with_schema_check<T: DeserializeOwned>(
+    bytes: &[u8],
+    supported: std::ops::RangeInclusive<u32>,
+    check_schema: impl FnOnce(u64) -> Result<(), CatalogError>,
+) -> Result<T, CatalogError> {
     let value: Value =
         serde_json::from_slice(bytes).map_err(|e| CatalogError::Malformed(e.to_string()))?;
     // Schema 2 (the current packager output) spells it `schemaVersion`.
@@ -33,6 +41,7 @@ pub(super) fn parse<T: DeserializeOwned>(
     if !(u64::from(*supported.start())..=u64::from(*supported.end())).contains(&found) {
         return Err(CatalogError::UnsupportedSchema { found });
     }
+    check_schema(found)?;
     if let Some(key) = executable_key(&value) {
         return Err(CatalogError::ExecutableMetadata { key });
     }
@@ -308,7 +317,7 @@ mod tests {
     #[test]
     fn version_and_date_formats() {
         assert_eq!(version("v", "1.20.3"), Ok([1, 20, 3]));
-        for bad in ["1.2", "1.2.3.4", "1.+2.3", "a.b.c", "1..3", ""] {
+        for bad in ["1.2", "192.0.2.1", "1.+2.3", "a.b.c", "1..3", ""] {
             assert!(version("v", bad).is_err(), "{bad}");
         }
         for ok in ["1.3.1", "1.3.1-beta", "1.3.1-rc.2"] {

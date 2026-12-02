@@ -1,7 +1,7 @@
-//! Release manifest, schema 3 (`docs/specs/release-manifest.md`) and schema 4 with
-//! content-addressed packs (`docs/specs/release-packs.md`).
+//! Release manifests with a complete archive, inline packs or separate file lists.
 
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use crate::contract::{ExpectedFile, ExpectedInventory, ProductId, RelativePath, Sha256Digest};
 
 use super::check::{self, each};
+use super::file_lists::{self, FileListManifest, RawFileListRef, RawShippedDefault};
 use super::CatalogError;
 
 /// SHA-256 of zero bytes: the only valid hash of an empty file, and a placeholder
@@ -167,9 +168,10 @@ pub struct Saves {
     pub loader_save_format: Option<Setting>,
 }
 
-/// A validated release manifest. Exists only if every rule in the spec held.
+/// Release metadata available without loading any file lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReleaseManifest {
+pub struct ReleaseMetadata {
+    pub schema_version: u32,
     pub product_id: ProductId,
     pub release_id: String,
     pub display_version: String,
@@ -183,6 +185,14 @@ pub struct ReleaseManifest {
     pub min_launcher_version: String,
     /// `mods/<folder>`, relative to the D2R installation root.
     pub install_root: RelativePath,
+    pub compatibility: Compatibility,
+    pub saves: Saves,
+}
+
+/// A validated release with its complete inventory, ready for the planner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseManifest {
+    pub metadata: ReleaseMetadata,
     /// The complete archive: always in schema 3, optional in schema 4, where it is for
     /// manual installs only and the launcher never downloads it.
     pub archive: Option<Archive>,
@@ -192,23 +202,70 @@ pub struct ReleaseManifest {
     pub inventory: ExpectedInventory,
     /// Upper-cased path -> ownership of every listed file, so a lookup is not a
     /// scan of the inventory (#300).
-    owners: BTreeMap<String, Ownership>,
+    pub(super) owners: BTreeMap<String, Ownership>,
     /// Upper-cased path -> `previous_default_sha256` of that shipped default.
-    previous_defaults: BTreeMap<String, Vec<Sha256Digest>>,
-    pub compatibility: Compatibility,
-    pub saves: Saves,
+    pub(super) previous_defaults: BTreeMap<String, Vec<Sha256Digest>>,
 }
 
-impl ReleaseManifest {
-    /// Parses and validates manifest bytes for this launcher version.
-    pub fn parse(bytes: &[u8]) -> Result<Self, CatalogError> {
-        let raw = check::parse::<RawManifest>(bytes, super::MANIFEST_SCHEMA_VERSIONS)?;
-        if raw.schema_version != 4 && bytes.len() as u64 > super::MAX_SCHEMA3_MANIFEST_SIZE {
-            return Err(invalid("manifest", "larger than the 8 MiB manifest limit"));
+impl Deref for ReleaseManifest {
+    type Target = ReleaseMetadata;
+
+    fn deref(&self) -> &Self::Target {
+        &self.metadata
+    }
+}
+
+impl DerefMut for ReleaseManifest {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.metadata
+    }
+}
+
+/// Parsed metadata with either an inline inventory or verified references to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogManifest {
+    Inline(ReleaseManifest),
+    FileLists(FileListManifest),
+}
+
+impl Deref for CatalogManifest {
+    type Target = ReleaseMetadata;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Inline(m) => &m.metadata,
+            Self::FileLists(m) => &m.metadata,
         }
-        raw.validate(env!("CARGO_PKG_VERSION"))
+    }
+}
+
+impl CatalogManifest {
+    pub fn parse(bytes: &[u8]) -> Result<Self, CatalogError> {
+        Self::parse_for_launcher(bytes, env!("CARGO_PKG_VERSION"))
     }
 
+    pub fn parse_for_launcher(bytes: &[u8], launcher_version: &str) -> Result<Self, CatalogError> {
+        let raw = check::parse_with_schema_check::<RawManifest>(
+            bytes,
+            super::MANIFEST_SCHEMA_VERSIONS,
+            |schema| {
+                if schema == 5 && bytes.len() as u64 > file_lists::MAX_SCHEMA5_MANIFEST_SIZE {
+                    return Err(invalid(
+                        "manifest",
+                        "larger than the 1 MiB schema-5 manifest limit",
+                    ));
+                }
+                Ok(())
+            },
+        )?;
+        if raw.schema_version == 3 && bytes.len() as u64 > super::MAX_SCHEMA3_MANIFEST_SIZE {
+            return Err(invalid("manifest", "larger than the 8 MiB manifest limit"));
+        }
+        raw.validate(launcher_version)
+    }
+}
+
+impl ReleaseMetadata {
     /// The mod folder name the game is launched with (`-mod <folder>`).
     pub fn mod_folder(&self) -> &str {
         self.install_root
@@ -232,10 +289,10 @@ impl ReleaseManifest {
     /// no format and this release lists the unnumbered releases it reads and the
     /// installed one is not among them. When it is among them, cached releases this
     /// release also lists are not counted. Other missing data counts as compatible.
-    pub fn breaks_saves_from(
+    pub fn breaks_saves_from<'a>(
         &self,
-        installed: Option<&ReleaseManifest>,
-        history: &[ReleaseManifest],
+        installed: Option<&Self>,
+        history: impl IntoIterator<Item = &'a Self>,
     ) -> bool {
         if self.is_save_breaking() {
             return true;
@@ -243,7 +300,7 @@ impl ReleaseManifest {
         let Some(installed) = installed else {
             return false;
         };
-        let differs = |m: &ReleaseManifest| {
+        let differs = |m: &Self| {
             matches!(
                 (installed.saves.save_format_version, m.saves.save_format_version),
                 (Some(from), Some(to)) if from != to
@@ -253,7 +310,7 @@ impl ReleaseManifest {
             return true;
         }
         // This release's word on the unnumbered releases whose saves it reads (#290).
-        let listed = |m: &ReleaseManifest| {
+        let listed = |m: &Self| {
             m.saves.save_format_version.is_none()
                 && m.product_id == self.product_id
                 && self
@@ -270,7 +327,7 @@ impl ReleaseManifest {
         {
             return true;
         }
-        history.iter().any(|m| {
+        history.into_iter().any(|m| {
             m.product_id == self.product_id
                 && m.release_id != self.release_id
                 && m.release_id != installed.release_id
@@ -280,6 +337,25 @@ impl ReleaseManifest {
                 && !(vouched && listed(m))
                 && (m.is_save_breaking() || differs(m))
         })
+    }
+}
+
+impl ReleaseManifest {
+    /// Parses an inline manifest. Use [`CatalogManifest`] for deferred inventories.
+    pub fn parse(bytes: &[u8]) -> Result<Self, CatalogError> {
+        match CatalogManifest::parse(bytes)? {
+            CatalogManifest::Inline(m) => Ok(m),
+            CatalogManifest::FileLists(_) => {
+                Err(invalid("manifest", "requires separate file lists"))
+            }
+        }
+    }
+
+    pub fn breaks_saves_from(&self, installed: Option<&Self>, history: &[Self]) -> bool {
+        self.metadata.breaks_saves_from(
+            installed.map(|m| &m.metadata),
+            history.iter().map(|m| &m.metadata),
+        )
     }
 
     /// Ownership of a path relative to `install_root`, compared as Windows does.
@@ -375,7 +451,7 @@ impl ReleaseManifest {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawManifest {
-    /// 3 or 4, checked by check::parse before this struct is built.
+    /// Checked by check::parse before this struct is built.
     schema_version: u32,
     product_id: String,
     release_id: String,
@@ -388,14 +464,17 @@ struct RawManifest {
     release_notes_header_image: Option<String>,
     min_launcher_version: String,
     install_root: String,
-    /// Required in schema 3, optional (or null) in schema 4.
+    /// Required in schema 3, optional in pack manifests.
     #[serde(default)]
     archive: Option<RawArchive>,
-    /// Schema 4 only. Outer `Some` when the key is present, even as `null`, so
+    /// Schemas 4 and 5. Outer `Some` when the key is present, even as `null`, so
     /// schema 3 can reject the key itself.
     #[serde(default, deserialize_with = "present")]
     packs: Option<Option<Vec<RawPack>>>,
-    files: Vec<RawFile>,
+    #[serde(default, deserialize_with = "present")]
+    files: Option<Option<Vec<RawFile>>>,
+    #[serde(default, deserialize_with = "present")]
+    shipped_defaults: Option<Option<Vec<RawShippedDefault>>>,
     empty_dirs: Vec<String>,
     compatibility: RawCompatibility,
     saves: RawSaves,
@@ -403,21 +482,23 @@ struct RawManifest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawArchive {
-    url: String,
-    format: ArchiveFormat,
-    size: Option<u64>,
-    sha256: Option<String>,
-    file_count: u64,
-    total_size: u64,
+pub(super) struct RawArchive {
+    pub(super) url: String,
+    pub(super) format: ArchiveFormat,
+    pub(super) size: Option<u64>,
+    pub(super) sha256: Option<String>,
+    pub(super) file_count: u64,
+    pub(super) total_size: u64,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawPack {
-    name: String,
-    content_id: Option<String>,
-    archive: RawArchive,
+pub(super) struct RawPack {
+    pub(super) name: String,
+    pub(super) content_id: Option<String>,
+    pub(super) archive: RawArchive,
+    #[serde(default, deserialize_with = "present")]
+    pub(super) file_list: Option<Option<RawFileListRef>>,
 }
 
 #[derive(Deserialize)]
@@ -499,7 +580,7 @@ struct RawSaves {
     loader_save_format: Option<RawSetting>,
 }
 
-fn invalid(field: impl Into<String>, reason: &'static str) -> CatalogError {
+pub(super) fn invalid(field: impl Into<String>, reason: &'static str) -> CatalogError {
     CatalogError::InvalidField {
         field: field.into(),
         reason,
@@ -508,19 +589,11 @@ fn invalid(field: impl Into<String>, reason: &'static str) -> CatalogError {
 
 /// An archive object whose `file_count`/`total_size` must equal `files`.
 fn archive(field: &str, raw: RawArchive, files: &[ExpectedFile]) -> Result<Archive, CatalogError> {
-    let inconsistent = |which: &str| CatalogError::ArchiveInconsistent {
-        field: format!("{field}.{which}"),
-    };
-    if raw.file_count != files.len() as u64 {
-        return Err(inconsistent("file_count"));
-    }
-    // checked: a wrapping sum would let a crafted total_size pass.
-    let sum = files
-        .iter()
-        .try_fold(0u64, |acc, f| acc.checked_add(f.size));
-    if sum != Some(raw.total_size) {
-        return Err(inconsistent("total_size"));
-    }
+    check_totals(field, raw.file_count, raw.total_size, files)?;
+    archive_pin(field, raw)
+}
+
+pub(super) fn archive_pin(field: &str, raw: RawArchive) -> Result<Archive, CatalogError> {
     Ok(Archive {
         url: check::https(&format!("{field}.url"), raw.url)?,
         format: raw.format,
@@ -529,8 +602,30 @@ fn archive(field: &str, raw: RawArchive, files: &[ExpectedFile]) -> Result<Archi
     })
 }
 
+pub(super) fn check_totals(
+    field: &str,
+    count: u64,
+    size: u64,
+    files: &[ExpectedFile],
+) -> Result<(), CatalogError> {
+    let inconsistent = |which| CatalogError::ArchiveInconsistent {
+        field: format!("{field}.{which}"),
+    };
+    if count != files.len() as u64 {
+        return Err(inconsistent("file_count"));
+    }
+    // checked: a wrapping sum would let a crafted total_size pass.
+    let sum = files
+        .iter()
+        .try_fold(0u64, |acc, f| acc.checked_add(f.size));
+    if sum != Some(size) {
+        return Err(inconsistent("total_size"));
+    }
+    Ok(())
+}
+
 /// Schema 4: an archive below [`MAX_ARCHIVE_SIZE`].
-fn below_limit(field: &str, a: Archive) -> Result<Archive, CatalogError> {
+pub(super) fn below_limit(field: &str, a: Archive) -> Result<Archive, CatalogError> {
     if a.size >= MAX_ARCHIVE_SIZE {
         return Err(invalid(format!("{field}.size"), "must be below 2 GiB"));
     }
@@ -560,6 +655,11 @@ fn packs(
     let mut out: Vec<Pack> = Vec::with_capacity(raw.len());
     for (i, (p, members)) in raw.into_iter().zip(members).enumerate() {
         let field = format!("packs[{i}]");
+        if p.file_list.is_some() {
+            return Err(CatalogError::Malformed(format!(
+                "{field}: unknown field `file_list`"
+            )));
+        }
         let name = check::ident(&format!("{field}.name"), p.name)?;
         if out.iter().any(|o| o.name == name) {
             return Err(invalid(format!("{field}.name"), "duplicate pack name"));
@@ -583,13 +683,7 @@ fn packs(
                 field: format!("{field}.content_id"),
             });
         }
-        let asset = format!("/pack-{content_id}.7z");
-        if a.url.contains(['?', '#']) || !a.url.ends_with(&asset) {
-            return Err(invalid(
-                format!("{field}.archive.url"),
-                "must end with /pack-<content_id>.7z, with no query or fragment",
-            ));
-        }
+        check_pack_url(&field, &content_id, &a.url)?;
         out.push(Pack {
             name,
             content_id,
@@ -600,6 +694,16 @@ fn packs(
         });
     }
     Ok(out)
+}
+
+pub(super) fn check_pack_url(field: &str, content_id: &str, url: &str) -> Result<(), CatalogError> {
+    if url.contains(['?', '#']) || !url.ends_with(&format!("/pack-{content_id}.7z")) {
+        return Err(invalid(
+            format!("{field}.archive.url"),
+            "must end with /pack-<content_id>.7z, with no query or fragment",
+        ));
+    }
+    Ok(())
 }
 
 /// `https` (the catalog's rule) on one of [`HEADER_IMAGE_HOSTS`].
@@ -614,8 +718,42 @@ fn header_image(field: &str, url: String) -> Result<String, CatalogError> {
     Ok(url)
 }
 
+pub(super) fn member(
+    field: &str,
+    path: String,
+    size: Option<u64>,
+    sha256: Option<String>,
+) -> Result<ExpectedFile, CatalogError> {
+    let file = ExpectedFile {
+        path: check::path(&format!("{field}.path"), path)?,
+        size: size.ok_or_else(|| CatalogError::PlaceholderVerification {
+            field: format!("{field}.size"),
+        })?,
+        sha256: check::digest(&format!("{field}.sha256"), sha256)?,
+    };
+    if (file.size == 0) != (file.sha256.to_string() == EMPTY_SHA256) {
+        let which = if file.size == 0 { "size" } else { "sha256" };
+        return Err(CatalogError::PlaceholderVerification {
+            field: format!("{field}.{which}"),
+        });
+    }
+    Ok(file)
+}
+
+type Owners = BTreeMap<String, Ownership>;
+type DefaultHashes = BTreeMap<String, Vec<Sha256Digest>>;
+
+enum InventorySource {
+    Inline {
+        archive: Option<Archive>,
+        packs: Vec<Pack>,
+        inventory: ExpectedInventory,
+    },
+    FileLists(file_lists::FileListInventory),
+}
+
 impl RawManifest {
-    fn validate(self, launcher_version: &str) -> Result<ReleaseManifest, CatalogError> {
+    fn validate(self, launcher_version: &str) -> Result<CatalogManifest, CatalogError> {
         let min = check::version("min_launcher_version", &self.min_launcher_version)?;
         let current = check::version("launcher version", launcher_version)?;
         if min > current {
@@ -635,85 +773,34 @@ impl RawManifest {
             _ => return Err(invalid("install_root", "must be mods/<folder>")),
         }
 
-        if self.files.is_empty() {
-            return Err(invalid("files", "must not be empty"));
-        }
-        let schema4 = self.schema_version == 4;
-        if !schema4 && self.packs.is_some() {
-            return Err(CatalogError::Malformed("unknown field `packs`".to_owned()));
-        }
-        let mut owners = BTreeMap::new();
-        let mut previous_defaults = BTreeMap::new();
-        let mut pack_of = Vec::with_capacity(self.files.len());
-        let files = each("files", self.files, |field, f| {
-            if !schema4 && f.pack.is_some() {
-                return Err(CatalogError::Malformed(format!(
-                    "{field}: unknown field `pack`"
-                )));
+        let (owners, previous_defaults, source) = if self.schema_version == 5 {
+            if self.files.is_some() {
+                return Err(CatalogError::Malformed("unknown field `files`".to_owned()));
             }
-            pack_of.push(f.pack.flatten());
-            let file = ExpectedFile {
-                path: check::path(&format!("{field}.path"), f.path)?,
-                size: f
-                    .size
-                    .ok_or_else(|| CatalogError::PlaceholderVerification {
-                        field: format!("{field}.size"),
-                    })?,
-                sha256: check::digest(&format!("{field}.sha256"), f.sha256)?,
-            };
-            // Size and hash must agree on emptiness, or one of them is a placeholder.
-            if (file.size == 0) != (file.sha256.to_string() == EMPTY_SHA256) {
-                let which = if file.size == 0 { "size" } else { "sha256" };
-                return Err(CatalogError::PlaceholderVerification {
-                    field: format!("{field}.{which}"),
-                });
-            }
-            if let Some(prev) = f.previous_default_sha256 {
-                if f.ownership != Ownership::ShippedDefault {
-                    return Err(invalid(
-                        format!("{field}.previous_default_sha256"),
-                        "only a shipped_default lists previous hashes",
-                    ));
-                }
-                let prev = each(&format!("{field}.previous_default_sha256"), prev, |f, h| {
-                    check::digest(f, h)
-                })?;
-                previous_defaults.insert(file.path.as_str().to_uppercase(), prev);
-            }
-            let key = file.path.as_str().to_uppercase();
-            match f.ownership {
-                Ownership::Managed => {
-                    owners.entry(key).or_insert(Ownership::Managed);
-                }
-                Ownership::ShippedDefault => {
-                    owners.insert(key, Ownership::ShippedDefault);
-                }
-                Ownership::Unknown => {
-                    return Err(invalid(
-                        format!("{field}.ownership"),
-                        "listed files are managed or shipped_default",
-                    ))
-                }
-            }
-            Ok(file)
-        })?;
-        let empty_dirs = each("empty_dirs", self.empty_dirs, check::path)?;
-        let inventory =
-            ExpectedInventory::new(files, empty_dirs).map_err(CatalogError::Inventory)?;
-        let files = inventory.files();
-
-        let (archive, packs) = if schema4 {
-            let packs = packs(self.packs.flatten(), files, &pack_of)?;
-            let complete = self
-                .archive
-                .map(|raw| below_limit("archive", archive("archive", raw, files)?))
-                .transpose()?;
-            (complete, packs)
+            let defaults = file_lists::validate_defaults(self.shipped_defaults)?;
+            let owners = defaults
+                .keys()
+                .map(|key| (key.clone(), Ownership::ShippedDefault))
+                .collect();
+            let inventory = file_lists::FileListInventory::new(
+                self.packs.flatten(),
+                self.archive,
+                each("empty_dirs", self.empty_dirs, check::path)?,
+            )?;
+            (owners, defaults, InventorySource::FileLists(inventory))
         } else {
-            let raw = self
-                .archive
-                .ok_or_else(|| CatalogError::Malformed("missing field `archive`".to_owned()))?;
-            (Some(archive("archive", raw, files)?), Vec::new())
+            if self.shipped_defaults.is_some() {
+                return Err(CatalogError::Malformed(
+                    "unknown field `shipped_defaults`".to_owned(),
+                ));
+            }
+            Self::inline_inventory(
+                self.schema_version,
+                self.files.flatten(),
+                self.packs,
+                self.archive,
+                self.empty_dirs,
+            )?
         };
 
         let setting = |field: &str, s: RawSetting| -> Result<Setting, CatalogError> {
@@ -850,7 +937,8 @@ impl RawManifest {
                 .transpose()?,
         };
 
-        Ok(ReleaseManifest {
+        let metadata = ReleaseMetadata {
+            schema_version: self.schema_version,
             product_id: check::product_id("product_id", self.product_id)?,
             release_id: check::ident("release_id", self.release_id)?,
             display_version: check::text("display_version", self.display_version)?,
@@ -863,14 +951,111 @@ impl RawManifest {
                 .transpose()?,
             min_launcher_version: self.min_launcher_version,
             install_root,
-            archive,
-            packs,
-            inventory,
-            owners,
-
-            previous_defaults,
             compatibility,
             saves,
+        };
+        Ok(match source {
+            InventorySource::Inline {
+                archive,
+                packs,
+                inventory,
+            } => CatalogManifest::Inline(ReleaseManifest {
+                metadata,
+                archive,
+                packs,
+                inventory,
+                owners,
+                previous_defaults,
+            }),
+            InventorySource::FileLists(inventory) => CatalogManifest::FileLists(FileListManifest {
+                metadata,
+                inventory,
+                previous_defaults,
+            }),
         })
+    }
+
+    fn inline_inventory(
+        schema: u32,
+        raw_files: Option<Vec<RawFile>>,
+        raw_packs: Option<Option<Vec<RawPack>>>,
+        raw_archive: Option<RawArchive>,
+        raw_dirs: Vec<String>,
+    ) -> Result<(Owners, DefaultHashes, InventorySource), CatalogError> {
+        let raw_files =
+            raw_files.ok_or_else(|| CatalogError::Malformed("missing field `files`".to_owned()))?;
+        if raw_files.is_empty() {
+            return Err(invalid("files", "must not be empty"));
+        }
+        let schema4 = schema == 4;
+        if !schema4 && raw_packs.is_some() {
+            return Err(CatalogError::Malformed("unknown field `packs`".to_owned()));
+        }
+        let mut owners = BTreeMap::new();
+        let mut previous_defaults = BTreeMap::new();
+        let mut pack_of = Vec::with_capacity(raw_files.len());
+        let files = each("files", raw_files, |field, f| {
+            if !schema4 && f.pack.is_some() {
+                return Err(CatalogError::Malformed(format!(
+                    "{field}: unknown field `pack`"
+                )));
+            }
+            pack_of.push(f.pack.flatten());
+            let file = member(field, f.path, f.size, f.sha256)?;
+            if let Some(prev) = f.previous_default_sha256 {
+                if f.ownership != Ownership::ShippedDefault {
+                    return Err(invalid(
+                        format!("{field}.previous_default_sha256"),
+                        "only a shipped_default lists previous hashes",
+                    ));
+                }
+                let prev = each(&format!("{field}.previous_default_sha256"), prev, |f, h| {
+                    check::digest(f, h)
+                })?;
+                previous_defaults.insert(file.path.as_str().to_uppercase(), prev);
+            }
+            let key = file.path.as_str().to_uppercase();
+            match f.ownership {
+                Ownership::Managed => {
+                    owners.entry(key).or_insert(Ownership::Managed);
+                }
+                Ownership::ShippedDefault => {
+                    owners.insert(key, Ownership::ShippedDefault);
+                }
+                Ownership::Unknown => {
+                    return Err(invalid(
+                        format!("{field}.ownership"),
+                        "listed files are managed or shipped_default",
+                    ))
+                }
+            }
+            Ok(file)
+        })?;
+        let empty_dirs = each("empty_dirs", raw_dirs, check::path)?;
+        let inventory =
+            ExpectedInventory::new(files, empty_dirs).map_err(CatalogError::Inventory)?;
+        let files = inventory.files();
+
+        let (archive, packs) = if schema4 {
+            let packs = packs(raw_packs.flatten(), files, &pack_of)?;
+            let complete = raw_archive
+                .map(|raw| below_limit("archive", archive("archive", raw, files)?))
+                .transpose()?;
+            (complete, packs)
+        } else {
+            let raw = raw_archive
+                .ok_or_else(|| CatalogError::Malformed("missing field `archive`".to_owned()))?;
+            (Some(archive("archive", raw, files)?), Vec::new())
+        };
+
+        Ok((
+            owners,
+            previous_defaults,
+            InventorySource::Inline {
+                archive,
+                packs,
+                inventory,
+            },
+        ))
     }
 }
