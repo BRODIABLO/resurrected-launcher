@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -233,6 +233,7 @@ pub(crate) fn inspect(
     req: &Request,
     root: &Path,
     trusted: Stamps,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<Inspection, LauncherError> {
     use OperationKind::*;
     check_request(&*lock(state)?, req)?;
@@ -244,7 +245,10 @@ pub(crate) fn inspect(
         .filter(|f| listed.insert(fold(f.path.as_str())))
         .map(|f| (under(root, &f.path), f.path.to_string()))
         .collect();
-    files.prefetch(&paths, &AtomicBool::new(false), &mut |_| {});
+    let total = paths.len() as u64;
+    files.prefetch(&paths, &AtomicBool::new(false), &mut |done| {
+        progress(done, total)
+    });
     let (kind, new) = (req.kind, req.release);
     // Repair restores the installed release, so it is its own baseline.
     let baseline = if kind == Repair {
@@ -527,6 +531,7 @@ pub(crate) fn inspect(
         }
     }
     insp.files = files.seen;
+    progress(total, total);
     Ok(insp)
 }
 
@@ -589,18 +594,27 @@ fn setting_conflicts(
 
 /// Checks `root` against `expect` (the `LiveVerified` boundary).
 /// A file whose stamp matches `files.trusted` is not read; the others are hashed
-/// in parallel first, with `progress` told how many are done (#300).
+/// in parallel first, with `progress` told how many of the files are done (#300).
+/// Errors: [`ErrorCode::InventoryMismatch`], [`ErrorCode::Cancelled`].
 pub(crate) fn verify_live(
     root: &Path,
     expect: &[(String, Want)],
     files: &mut Files,
-    progress: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), LauncherError> {
     let paths: Vec<_> = (expect.iter())
         .filter(|(_, w)| matches!(w, Want::File(_)))
         .map(|(rel, _)| (at(root, rel), rel.clone()))
         .collect();
-    files.prefetch(&paths, &AtomicBool::new(false), progress);
+    let total = paths.len() as u64;
+    files.prefetch(&paths, cancel, &mut |done| progress(done, total));
+    if cancel.load(Ordering::Relaxed) {
+        return Err(LauncherError::new(
+            ErrorCode::Cancelled,
+            "cancelled by the user",
+        ));
+    }
     for (rel, want) in expect {
         let p = at(root, rel);
         let meta = || std::fs::symlink_metadata(&p);
@@ -617,5 +631,35 @@ pub(crate) fn verify_live(
             ));
         }
     }
+    progress(total, total);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_check_counts_files_only_and_honours_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a"), b"x").unwrap();
+        std::fs::create_dir(dir.path().join("d")).unwrap();
+        let expect = [
+            ("a".to_string(), Want::File((1, [0; 32]))),
+            ("d".to_string(), Want::Dir),
+            ("gone".to_string(), Want::Absent),
+        ];
+        let mut counts = Vec::new();
+        let stop = AtomicBool::new(true);
+        let e = verify_live(
+            dir.path(),
+            &expect,
+            &mut Files::default(),
+            &stop,
+            &mut |d, t| counts.push((d, t)),
+        )
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Cancelled);
+        assert!(counts.iter().all(|&(_, t)| t == 1), "{counts:?}");
+    }
 }

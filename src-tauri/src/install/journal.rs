@@ -403,7 +403,8 @@ impl Journal {
         write_atomic(&path, &bytes).map_err(|e| io_error("writing journal", &path, e))
     }
 
-    /// Per-entry progress: a hint for diagnostics, never read by recovery.
+    /// Per-entry progress, rewritten at most once a second: a hint for
+    /// diagnostics, never read by recovery.
     pub fn save_progress(&self, boundary: Boundary, done: usize) -> Result<(), LauncherError> {
         let path = progress_path(&self.paths.root);
         let text = format!("{boundary:?} {done}\n");

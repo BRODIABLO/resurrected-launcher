@@ -17,7 +17,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,9 @@ use crate::contract::{
     Boundary, EntryOnDisk, ErrorCode, FaultInjector, FaultPoint, InjectedFault, LauncherError,
     OperationKind, PlannedCopy, PlannedRename, RelativePath, WriteGuard, DISPOSABLE_SENTINEL,
 };
+
+/// How often a multi-entry step rewrites its per-entry progress hint.
+const PROGRESS_HINT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The installed-release record change committed at `InstalledRecordCommitted`.
 /// The value is the record State (#34) stores, carried verbatim in the journal so
@@ -346,6 +349,7 @@ impl Tx<'_> {
             self.j.save()?;
             self.j.save_progress(b, 0)?;
             self.check(b, FaultPoint::BeforeStep)?;
+            let mut saved = Instant::now();
             for (i, entry) in entries.iter().enumerate() {
                 self.check(b, FaultPoint::BeforeEntry(i))?;
                 match entry.on_disk() {
@@ -358,7 +362,16 @@ impl Tx<'_> {
                     }
                 }
                 self.check(b, FaultPoint::AfterEntry(i))?;
-                self.j.save_progress(b, i + 1)?;
+                // A diagnostics hint recovery never reads: a durable write per entry
+                // cost ~9 ms each, minutes on a 30,000-file release (#307).
+                if i + 1 == entries.len() || saved.elapsed() >= PROGRESS_HINT_INTERVAL {
+                    self.j.save_progress(b, i + 1)?;
+                    saved = Instant::now();
+                }
+                // Cleanup's few whole-folder deletes are no measure of its time.
+                if b != Boundary::CleanedUp {
+                    self.ctx.injector.files(i as u64 + 1, entries.len() as u64);
+                }
             }
         } else {
             self.check(b, FaultPoint::BeforeStep)?;

@@ -107,10 +107,12 @@ pub struct ProgressEvent {
     pub phase: Phase,
     /// Last boundary durably reached, if any.
     pub boundary: Option<Boundary>,
-    /// Filled while downloading: at most 10 events a second, plus the final one.
+    /// Measured work of `phase`, at most 10 events a second plus the final one;
+    /// an event without counts means `phase` just started or has none (#307).
+    /// Bytes: downloaded (`downloading`), or archive bytes unpacked (`extracting`).
     pub bytes_done: Option<u64>,
     pub bytes_total: Option<u64>,
-    /// Filled while Repair verifies the live files, with the same rate limit.
+    /// Files: hashed (`verifying`), or moved (`activating`, `recovering`).
     pub files_done: Option<u64>,
     pub files_total: Option<u64>,
 }

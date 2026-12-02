@@ -3,6 +3,7 @@ import { Spinner } from "../ui/pending";
 
 export interface ProgressProps {
   label: string;
+  /** Null when the step has no measure yet: an indeterminate bar with no % (#307). */
   percent: number | null;
   detail: string;
   cancelLabel: string;
@@ -40,7 +41,7 @@ export function Progress({ label, percent, detail, cancelLabel, onCancel, stripe
         aria-valuemax={100}
         aria-valuenow={percent ?? undefined}
       >
-        <div ref={fill} className={`fill${striped ? " striped" : ""}`} />
+        <div ref={fill} className={`fill${striped ? " striped" : ""}${percent === null ? " indeterminate" : ""}`} />
       </div>
       <div className="progress-bottom">
         <span id={detailId} className="detail">

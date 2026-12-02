@@ -107,7 +107,7 @@ pub fn inspect(env: &Env, req: &Request) -> Result<Inspection, LauncherError> {
         .then(|| WriteGuard::check(&root).ok())
         .flatten()
         .and_then(|g| OperationLock::try_existing(&g).map(|l| (g, l)));
-    let insp = plan::inspect(env.state, req, &root, Stamps::new())?;
+    let insp = plan::inspect(env.state, req, &root, Stamps::new(), &mut |_, _| {})?;
     if let Some((guard, _lock)) = held {
         if refuse_pending_journal(guard.root()).is_ok() {
             remember(env.state, req, &insp.files);
@@ -137,7 +137,7 @@ fn plan_and_refresh(
     root: &Path,
     trusted: Stamps,
 ) -> Result<Inspection, LauncherError> {
-    let insp = plan::inspect(env.state, req, root, trusted.clone())?;
+    let insp = plan::inspect(env.state, req, root, trusted.clone(), &mut |_, _| {})?;
     let new = (insp.files.iter()).any(|(k, v)| trusted.get(k) != Some(v));
     if !new || !can_remember(env.state, req)? {
         return Ok(insp);
@@ -238,9 +238,9 @@ impl Steps for OpSteps<'_> {
         }
         let m = self.req.release;
         let packs = &self.insp.packs;
+        let injector = self.env.injector;
         match b {
             Boundary::DownloadComplete if m.packs.is_empty() => {
-                let injector = self.env.injector;
                 let archive = m.archive.as_ref().ok_or_else(|| {
                     LauncherError::new(ErrorCode::Internal, "the release has no archive")
                 })?;
@@ -254,7 +254,6 @@ impl Steps for OpSteps<'_> {
             // Schema 4: only the planned packs, one after another, never the complete
             // archive. Progress counts their bytes together.
             Boundary::DownloadComplete => {
-                let injector = self.env.injector;
                 let total: u64 = packs.iter().map(|&i| m.packs[i].archive.size).sum();
                 // Bound the cache to this plan: drop packs of other releases or
                 // earlier attempts, keep the verified ones this plan reuses.
@@ -302,14 +301,28 @@ impl Steps for OpSteps<'_> {
                 }
                 Ok(())
             }
-            Boundary::Staged if m.packs.is_empty() => extract(self.env.seven_zip, m, &tx, cancel),
+            Boundary::Staged if m.packs.is_empty() => {
+                extract(self.env.seven_zip, m, &tx, cancel, &mut |d, t| {
+                    injector.bytes(d, t)
+                })
+            }
             Boundary::Staged => {
                 let clean = self.req.kind == OperationKind::CleanInstall;
                 let local = clean.then_some(paths.root.as_path());
-                extract_packs(self.env.seven_zip, m, packs, &tx, local, cancel)
+                let mut unpacked = |d, t| injector.bytes(d, t);
+                extract_packs(
+                    self.env.seven_zip,
+                    m,
+                    packs,
+                    &tx,
+                    local,
+                    cancel,
+                    &mut unpacked,
+                )
             }
             Boundary::StagedInventoryVerified => {
-                verify_staging(&tx, &staged_inventory(self.req, packs)?, cancel)?;
+                let inventory = staged_inventory(self.req, packs)?;
+                verify_staging(&tx, &inventory, cancel, &mut |d, t| injector.files(d, t))?;
                 // Recheck preservation right before the first live mutation; a file
                 // unchanged since the first inspection, by size and time, is not reread.
                 let trusted = if self.req.kind == OperationKind::Repair {
@@ -317,7 +330,14 @@ impl Steps for OpSteps<'_> {
                 } else {
                     self.insp.files.clone()
                 };
-                let fresh = plan::inspect(self.env.state, self.req, &paths.root, trusted)?;
+                let mut rechecked = |d, t| injector.files(d, t);
+                let fresh = plan::inspect(
+                    self.env.state,
+                    self.req,
+                    &paths.root,
+                    trusted,
+                    &mut rechecked,
+                )?;
                 refuse(&fresh.conflicts)?;
                 let moves = |i: &Inspection| {
                     let p = &i.plan;
@@ -342,17 +362,22 @@ impl Steps for OpSteps<'_> {
                 // A real I/O error surfaces as itself.
                 let mut backup = Files::default();
                 let expect_backup = &self.insp.expect_backup;
-                plan::verify_live(&paths.backup, expect_backup, &mut backup, &mut |_| {}).map_err(
-                    |e| {
-                        if e.code != ErrorCode::InventoryMismatch {
-                            return e;
-                        }
-                        LauncherError::new(
-                            ErrorCode::InventoryMismatch,
-                            "the product folder changed during the operation",
-                        )
-                    },
-                )?;
+                plan::verify_live(
+                    &paths.backup,
+                    expect_backup,
+                    &mut backup,
+                    cancel,
+                    &mut |_, _| {},
+                )
+                .map_err(|e| {
+                    if e.code != ErrorCode::InventoryMismatch {
+                        return e;
+                    }
+                    LauncherError::new(
+                        ErrorCode::InventoryMismatch,
+                        "the product folder changed during the operation",
+                    )
+                })?;
                 // A file the plan left in place that kept its size and time is not
                 // reread (#300). Repair rereads all; clean install swapped the root.
                 let kind = self.req.kind;
@@ -365,15 +390,9 @@ impl Steps for OpSteps<'_> {
                     }
                 }
                 let expect = &self.insp.expect;
-                if kind != OperationKind::Repair {
-                    plan::verify_live(&paths.root, expect, &mut files, &mut |_| {})?;
-                } else {
-                    // Repair reports files checked.
-                    let (injector, total) = (self.env.injector, expect.len() as u64);
-                    let mut progress = |done| injector.files(done, total);
-                    plan::verify_live(&paths.root, expect, &mut files, &mut progress)?;
-                    injector.files(total, total);
-                }
+                // Cancel still rolls back here: nothing is committed before this step.
+                let mut progress = |d, t| injector.files(d, t);
+                plan::verify_live(&paths.root, expect, &mut files, cancel, &mut progress)?;
                 self.live = files.seen;
 
                 Ok(())
@@ -461,7 +480,7 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
     refuse_pending_journal(guard.root())?;
     TransactionPaths::of(&guard).refuse_links()?;
     let trusted = plan::trusted_record(env.state, req)?.unwrap_or_default();
-    let insp = plan::inspect(env.state, req, guard.root(), trusted)?;
+    let insp = plan::inspect(env.state, req, guard.root(), trusted, &mut |_, _| {})?;
     refuse(&insp.conflicts)?;
     let preserved = insp.preserved.clone();
     let kept_files = !insp.plan.to_keep.is_empty();

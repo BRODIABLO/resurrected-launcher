@@ -17,9 +17,11 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::download::{hash_file, io_error, verify_file};
@@ -149,28 +151,37 @@ impl SevenZip {
         parse_listing(&text)
     }
 
+    /// `progress` gets the percent 7-Zip reports, about every 50 ms.
     fn extract_all(
         &self,
         archive: &Path,
         kind: Kind,
         out: &Path,
         cancel: &AtomicBool,
+        progress: &mut dyn FnMut(u64),
     ) -> Result<(), LauncherError> {
         let mut out_switch = OsString::from("-o");
         out_switch.push(out);
-        // shortcut: output is discarded and only the exit code is reported; capture
-        // stderr on a reader thread if diagnostics need 7-Zip's message.
+        // shortcut: only the exit code is reported; capture stderr on a reader
+        // thread if diagnostics need 7-Zip's message.
         let mut child = self
             .command("x", kind)?
-            .args(["-bso0", "-bsp0"])
+            .args(["-bso0", "-bsp1"])
             .arg(out_switch)
             .arg("--")
             .arg(archive)
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| internal(format!("running 7-Zip: {e}")))?;
+        let percent = Arc::new(AtomicU64::new(0));
+        if let Some(out) = child.stdout.take() {
+            let percent = Arc::clone(&percent);
+            // Ends at 7-Zip's exit; also drains the pipe so 7-Zip never blocks on it.
+            std::thread::spawn(move || read_percent(out, &percent));
+        }
         loop {
+            progress(percent.load(Ordering::Relaxed));
             if cancel.load(Ordering::Relaxed) {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -180,7 +191,11 @@ impl SevenZip {
                 ));
             }
             match child.try_wait() {
-                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) if status.success() => {
+                    // 7-Zip may exit before printing 100%.
+                    progress(100);
+                    return Ok(());
+                }
                 Ok(Some(status)) => {
                     return Err(internal(format!("7-Zip extraction failed ({status})")))
                 }
@@ -189,6 +204,32 @@ impl SevenZip {
             }
         }
     }
+}
+
+/// Keeps `percent` at the last `NN%` of 7-Zip's `-bsp1` output, whose updates
+/// are separated by carriage returns or backspaces.
+fn read_percent(mut out: impl Read, percent: &AtomicU64) {
+    let (mut buf, mut line) = ([0u8; 4096], Vec::new());
+    while let Ok(n @ 1..) = out.read(&mut buf) {
+        for &b in &buf[..n] {
+            if matches!(b, 8 | 10 | 13) {
+                if let Some(p) = parse_percent(&line) {
+                    percent.store(p, Ordering::Relaxed);
+                }
+                line.clear();
+            } else {
+                line.push(b);
+            }
+        }
+    }
+}
+
+/// `  42% 12 - path` -> 42.
+fn parse_percent(line: &[u8]) -> Option<u64> {
+    // Only the bytes before `%`: the file name after it may not be UTF-8.
+    let n = &line[..line.iter().position(|&b| b == b'%')?];
+    let n = std::str::from_utf8(n).ok()?.trim_start();
+    n.parse().ok().filter(|p| *p <= 100)
 }
 
 /// One `-slt` block: property name to raw value.
@@ -357,11 +398,14 @@ fn validate(
 /// size differs or an inventory entry is missing; nothing written),
 /// [`ErrorCode::Cancelled`], [`ErrorCode::Internal`] (7-Zip failure, pin mismatch,
 /// staging already exists).
+///
+/// `progress(done, total)` reports the archive's bytes 7-Zip has unpacked.
 pub fn extract(
     seven_zip: &SevenZip,
     manifest: &ReleaseManifest,
     paths: &TransactionPaths,
     cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), LauncherError> {
     let archive = manifest
         .archive
@@ -374,6 +418,7 @@ pub fn extract(
         manifest.mod_folder(),
         paths,
         cancel,
+        &mut |pct| progress(archive.size * pct / 100, archive.size),
     )
 }
 
@@ -387,7 +432,8 @@ pub fn extract(
 /// the planner only leaves out packs whose files it found there with the release's
 /// bytes, and [`verify_staging`] checks every staged file afterwards.
 ///
-/// Staging left behind and errors are as for [`extract`].
+/// Staging left behind, errors and `progress` (over the packs' bytes together)
+/// are as for [`extract`].
 pub fn extract_packs(
     seven_zip: &SevenZip,
     manifest: &ReleaseManifest,
@@ -395,6 +441,7 @@ pub fn extract_packs(
     paths: &TransactionPaths,
     local_root: Option<&Path>,
     cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), LauncherError> {
     let top = manifest.mod_folder();
     let staging = paths.staging();
@@ -409,16 +456,33 @@ pub fn extract_packs(
         let archive = paths.pack(&pack.archive);
         let kind: Kind = pack.archive.format.into();
         validate(&seven_zip.list(&archive, kind)?, &pack.inventory, top)?;
-        listed.push((archive, kind));
+        listed.push((archive, kind, pack.archive.size));
     }
+    // Clean install copies what no fetched pack holds from the live root; those
+    // bytes count toward unpacking too.
+    let fetched: std::collections::HashSet<_> = (packs.iter())
+        .flat_map(|&i| manifest.packs[i].inventory.files())
+        .map(|f| &f.path)
+        .collect();
+    let local: u64 = match local_root {
+        Some(_) => (manifest.inventory.files().iter())
+            .filter(|f| !fetched.contains(&f.path))
+            .map(|f| f.size)
+            .sum(),
+        None => 0,
+    };
+    let total = listed.iter().map(|l| l.2).sum::<u64>() + local;
+    let mut done = 0;
     fs::create_dir(staging).map_err(|e| io_error("creating staging", staging, e))?;
     let result = (|| {
-        for (archive, kind) in &listed {
+        for (archive, kind, size) in &listed {
             if fs::symlink_metadata(&unpack).is_ok() {
                 fs::remove_dir_all(&unpack).map_err(|e| io_error("removing", &unpack, e))?;
             }
             fs::create_dir(&unpack).map_err(|e| io_error("creating", &unpack, e))?;
-            seven_zip.extract_all(archive, *kind, &unpack, cancel)?;
+            let mut unpacked = |pct| progress(done + size * pct / 100, total);
+            seven_zip.extract_all(archive, *kind, &unpack, cancel, &mut unpacked)?;
+            done += size;
             merge(&unpack.join(top), staging)?;
             fs::remove_dir_all(&unpack).map_err(|e| io_error("removing", &unpack, e))?;
         }
@@ -445,7 +509,10 @@ pub fn extract_packs(
                 fs::create_dir_all(parent).map_err(|e| io_error("creating", parent, e))?;
             }
             fs::copy(&from, &to).map_err(|e| io_error("copying", &from, e))?;
+            done = (done + f.size).min(total);
+            progress(done, total);
         }
+        progress(total, total);
         Ok(())
     })();
     if result.is_err() {
@@ -479,6 +546,7 @@ fn extract_kind(
     top: &str,
     paths: &TransactionPaths,
     cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64),
 ) -> Result<(), LauncherError> {
     let archive = paths.archive();
     validate(&seven_zip.list(archive, kind)?, inventory, top)?;
@@ -486,7 +554,7 @@ fn extract_kind(
     // create_dir, not create_dir_all: never extract into an existing directory.
     fs::create_dir(staging).map_err(|e| io_error("creating staging", staging, e))?;
     let result = seven_zip
-        .extract_all(archive, kind, staging, cancel)
+        .extract_all(archive, kind, staging, cancel, progress)
         .and_then(|()| strip_top(staging, top));
     if result.is_err() {
         // std's remove_dir_all does not follow links or junctions.
@@ -570,12 +638,15 @@ fn walk(
 /// and SHA-256 and spelled exactly as listed, every required empty dir present, no
 /// extra file or directory, and no link or reparse point anywhere.
 ///
+/// `progress(done, total)` reports files hashed.
+///
 /// Errors: [`ErrorCode::InventoryMismatch`], [`ErrorCode::UnsafeArchiveEntry`]
 /// (a link), [`ErrorCode::Cancelled`].
 pub fn verify_staging(
     paths: &TransactionPaths,
     inventory: &ExpectedInventory,
     cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), LauncherError> {
     let staging = paths.staging();
     let (mut files, mut dirs) = (HashSet::new(), HashSet::new());
@@ -586,7 +657,8 @@ pub fn verify_staging(
     let listed: Vec<_> = (inventory.files().iter())
         .map(|f| (under(staging, &f.path), f.path.to_string()))
         .collect();
-    hashed.prefetch(&listed, cancel, &mut |_| {});
+    let total = listed.len() as u64;
+    hashed.prefetch(&listed, cancel, &mut |done| progress(done, total));
     for (expected, (path, _)) in inventory.files().iter().zip(&listed) {
         let rel = expected.path.as_str();
         if !files.remove(rel) {
@@ -603,6 +675,7 @@ pub fn verify_staging(
             )));
         }
     }
+    progress(total, total);
     if let Some(extra) = files.iter().min() {
         return Err(mismatch(format!("unexpected file {extra} in staging")));
     }
@@ -777,7 +850,15 @@ mod tests {
     ) {
         let (dir, _guard, paths) = disposable_root();
         fs::write(paths.archive(), archive).unwrap();
-        let result = extract_kind(&bundled(), kind, inv, TOP, &paths, &AtomicBool::new(false));
+        let result = extract_kind(
+            &bundled(),
+            kind,
+            inv,
+            TOP,
+            &paths,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
         (dir, paths, result)
     }
 
@@ -802,7 +883,7 @@ mod tests {
         ]);
         let (dir, paths, result) = run(&archive, Kind::Zip, &inv);
         result.unwrap();
-        verify_staging(&paths, &inv, &AtomicBool::new(false)).unwrap();
+        verify_staging(&paths, &inv, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
         let live: Vec<_> = fs::read_dir(dir.path().join("Product")).unwrap().collect();
         assert_eq!(live.len(), 1, "live product root holds only the sentinel");
     }
@@ -823,8 +904,17 @@ mod tests {
         assert!(status.success());
         let inv = inventory(&[("data/x.txt", b"seven")], &[]);
         let cancel = AtomicBool::new(false);
-        extract_kind(&bundled(), Kind::SevenZ, &inv, TOP, &paths, &cancel).unwrap();
-        verify_staging(&paths, &inv, &cancel).unwrap();
+        extract_kind(
+            &bundled(),
+            Kind::SevenZ,
+            &inv,
+            TOP,
+            &paths,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        verify_staging(&paths, &inv, &cancel, &mut |_, _| {}).unwrap();
         assert_eq!(
             fs::read(paths.staging().join("data/x.txt")).unwrap(),
             b"seven"
@@ -838,7 +928,7 @@ mod tests {
         let archive = zip(&[file("MOD/x.txt", b"x"), file("y.txt", b"y")]);
         let (_dir, paths, result) = run(&archive, Kind::Zip, &inv);
         result.unwrap();
-        verify_staging(&paths, &inv, &AtomicBool::new(false)).unwrap();
+        verify_staging(&paths, &inv, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
     }
 
     #[test]
@@ -1005,13 +1095,15 @@ mod tests {
         let (_dir, paths, result) = run(&archive, Kind::Zip, &inv);
         result.unwrap();
         fs::remove_file(paths.staging().join("b.txt")).unwrap();
-        let err = verify_staging(&paths, &inv, &AtomicBool::new(false)).unwrap_err();
+        let err =
+            verify_staging(&paths, &inv, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
         assert_eq!(err.code, ErrorCode::InventoryMismatch);
         assert!(err.message.contains("b.txt is missing"), "{err}");
 
         fs::write(paths.staging().join("b.txt"), b"b").unwrap();
         fs::remove_dir(paths.staging().join("empty")).unwrap();
-        let err = verify_staging(&paths, &inv, &AtomicBool::new(false)).unwrap_err();
+        let err =
+            verify_staging(&paths, &inv, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
         assert!(err.message.contains("required directory empty"), "{err}");
     }
 
@@ -1020,7 +1112,7 @@ mod tests {
         let inv = inventory(&[("a.txt", b"a")], &[]);
         let (_dir, paths, result) = run(&zip(&[file("a.txt", b"a")]), Kind::Zip, &inv);
         result.unwrap();
-        let ok = || verify_staging(&paths, &inv, &AtomicBool::new(false));
+        let ok = || verify_staging(&paths, &inv, &AtomicBool::new(false), &mut |_, _| {});
         ok().unwrap();
 
         fs::write(paths.staging().join("extra.txt"), b"?").unwrap();
@@ -1050,6 +1142,47 @@ mod tests {
         );
     }
 
+    // #307: 7-Zip's `-bsp1` output, as it prints it to a pipe.
+    #[test]
+    fn extraction_progress_is_the_last_percent_7zip_printed() {
+        assert_eq!(parse_percent(b"  0M Scan"), None);
+        assert_eq!(parse_percent(b" 97% 3 - PD2R\\a 50%.txt"), Some(97));
+        assert_eq!(parse_percent(b"101%"), None);
+        let percent = AtomicU64::new(0);
+        let out: &[u8] = b"  0M Scan\r         \r 17%\r    \r 39%\x08\x08\x0899% 12 - a\r    ";
+        read_percent(out, &percent);
+        assert_eq!(percent.load(Ordering::Relaxed), 99);
+    }
+
+    #[test]
+    fn release_archive_extraction_reports_progress_up_to_the_whole_archive() {
+        let payload: Vec<(String, Vec<u8>)> = (0..200)
+            .map(|i| (format!("f{i}.txt"), vec![b'x'; 4096]))
+            .collect();
+        let files: Vec<(&str, &[u8])> = payload
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.as_slice()))
+            .collect();
+        let inv = inventory(&files, &[]);
+        let (_dir, _guard, paths) = disposable_root();
+        let entries: Vec<_> = files.iter().map(|(n, d)| file(n, d)).collect();
+        fs::write(paths.archive(), zip(&entries)).unwrap();
+        let mut seen = Vec::new();
+        extract_kind(
+            &bundled(),
+            Kind::Zip,
+            &inv,
+            TOP,
+            &paths,
+            &AtomicBool::new(false),
+            &mut |p| seen.push(p),
+        )
+        .unwrap();
+        assert_eq!(seen.last(), Some(&100), "the final count is sent");
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        assert!(seen.iter().all(|p| *p <= 100), "{seen:?}");
+    }
+
     #[test]
     fn release_archive_extraction_cancels_and_leaves_no_staging() {
         let inv = inventory(&[("a.txt", b"a")], &[]);
@@ -1062,6 +1195,7 @@ mod tests {
             TOP,
             &paths,
             &AtomicBool::new(true),
+            &mut |_| {},
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::Cancelled);
@@ -1082,6 +1216,7 @@ mod tests {
             TOP,
             &paths,
             &AtomicBool::new(false),
+            &mut |_| {},
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::Internal);
@@ -1126,6 +1261,7 @@ mod tests {
             TOP,
             &paths,
             &AtomicBool::new(false),
+            &mut |_| {},
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::Internal);
@@ -1152,7 +1288,8 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success(), "mklink /J failed");
-        let err = verify_staging(&paths, &inv, &AtomicBool::new(false)).unwrap_err();
+        let err =
+            verify_staging(&paths, &inv, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
         assert_eq!(err.code, ErrorCode::UnsafeArchiveEntry, "{err}");
         assert!(
             err.message.contains("j is a link or reparse point"),

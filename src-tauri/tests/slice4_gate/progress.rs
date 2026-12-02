@@ -117,8 +117,9 @@ fn byte_progress_reaches_100_percent() {
     let events = helper::progress(&rig);
     assert_eq!(rig.run("install", json!({}))["status"], "succeeded");
     let all: Vec<ProgressEvent> = events.try_iter().collect();
-    let bytes: Vec<_> = all
-        .iter()
+    // Unpacking reports bytes of its own afterwards (#307).
+    let downloading = |e: &&ProgressEvent| e.phase == Phase::Downloading;
+    let bytes: Vec<_> = (all.iter().filter(downloading))
         .filter_map(|e| Some((e.bytes_done?, e.bytes_total?)))
         .collect();
     let total = r1.archive.len() as u64;
@@ -131,7 +132,9 @@ fn byte_progress_reaches_100_percent() {
         "the download ends at 100%"
     );
     // The tray's percentage reads 100 on the last byte event.
-    let last = all.iter().rev().find(|e| e.bytes_done.is_some()).unwrap();
+    let last = (all.iter().filter(downloading).rev())
+        .find(|e| e.bytes_done.is_some())
+        .unwrap();
     let mut state = rig.state();
     state.running = Some(OperationKind::Install);
     assert_eq!(

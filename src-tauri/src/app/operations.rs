@@ -762,6 +762,8 @@ struct Progress<F> {
     product_id: ProductId,
     kind: OperationKind,
     reached: Mutex<Option<Boundary>>,
+    /// The phase of the step running, which counts are reported in (#307).
+    phase: Mutex<Phase>,
     /// When a count was last emitted, for [`COUNT_INTERVAL`].
     counted: Mutex<Option<Instant>>,
     emit: F,
@@ -773,6 +775,7 @@ impl<F: Fn(ProgressEvent)> Progress<F> {
             product_id,
             kind,
             reached: Mutex::new(None),
+            phase: Mutex::new(Phase::Planning),
             counted: Mutex::new(None),
             emit,
         }
@@ -791,21 +794,27 @@ impl<F: Fn(ProgressEvent)> Progress<F> {
         }
     }
 
-    /// Emits `(done, total)` as bytes or files, rate-limited except the final one.
-    fn count(&self, phase: Phase, done: u64, total: u64, files: bool) {
-        let boundary = match self.reached.lock() {
-            Ok(r) => *r,
-            Err(_) => return,
-        };
-        let Ok(mut counted) = self.counted.lock() else {
+    /// Emits `(done, total)` as bytes or files of the running step's phase,
+    /// rate-limited except the final one.
+    fn count(&self, done: u64, total: u64, files: bool) {
+        // Each lock is released before the emit.
+        let (Ok(boundary), Ok(phase)) = (
+            self.reached.lock().map(|b| *b),
+            self.phase.lock().map(|p| *p),
+        ) else {
             return;
         };
-        let recent = counted.is_some_and(|t| t.elapsed() < COUNT_INTERVAL);
-        // An unknown total (0) is rate-limited throughout.
-        if recent && (total == 0 || done < total) {
-            return;
+        {
+            let Ok(mut counted) = self.counted.lock() else {
+                return;
+            };
+            let recent = counted.is_some_and(|t| t.elapsed() < COUNT_INTERVAL);
+            // An unknown total (0) is rate-limited throughout.
+            if recent && (total == 0 || done < total) {
+                return;
+            }
+            *counted = Some(Instant::now());
         }
-        *counted = Some(Instant::now());
         let mut e = self.event(phase, boundary);
         if files {
             (e.files_done, e.files_total) = (Some(done), Some(total));
@@ -841,7 +850,16 @@ impl<F: Fn(ProgressEvent) + Send + Sync> FaultInjector for Progress<F> {
             return Ok(());
         };
         match point {
-            FaultPoint::BeforeStep => (self.emit)(self.event(phase(b), *reached)),
+            FaultPoint::BeforeStep => {
+                if let Ok(mut current) = self.phase.lock() {
+                    *current = phase(b);
+                }
+                // A new step's first count is never held back by the last step's.
+                if let Ok(mut counted) = self.counted.lock() {
+                    *counted = None;
+                }
+                (self.emit)(self.event(phase(b), *reached))
+            }
             FaultPoint::AfterStep => *reached = Some(b),
             _ => {}
         }
@@ -849,11 +867,11 @@ impl<F: Fn(ProgressEvent) + Send + Sync> FaultInjector for Progress<F> {
     }
 
     fn bytes(&self, done: u64, total: u64) {
-        self.count(Phase::Downloading, done, total, false)
+        self.count(done, total, false)
     }
 
     fn files(&self, done: u64, total: u64) {
-        self.count(Phase::Verifying, done, total, true)
+        self.count(done, total, true)
     }
 }
 

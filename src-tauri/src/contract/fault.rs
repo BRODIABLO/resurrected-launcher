@@ -64,10 +64,10 @@ impl std::error::Error for InjectedFault {}
 pub trait FaultInjector: Send + Sync {
     fn check(&self, boundary: Boundary, point: FaultPoint) -> Result<(), InjectedFault>;
 
-    /// Bytes of the release archive downloaded so far, of `total`.
+    /// Bytes the running step has downloaded or unpacked so far, of `total`.
     fn bytes(&self, _done: u64, _total: u64) {}
 
-    /// Live files Repair has verified so far, of `total`.
+    /// Files the running step has verified or moved so far, of `total`.
     fn files(&self, _done: u64, _total: u64) {}
 }
 
