@@ -7,7 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PACKS = HERE.parent / "packs"
 sys.path.insert(0, str(PACKS))
-from pack_identity import content_id
+from pack_identity import content_id, problems as inline_pack_problems
 
 
 def read(path):
@@ -74,6 +74,10 @@ def main():
     companion_inventory = load_inventory(companion)
     assert pack_changes(r1, r2) == {"layouts"}
     assert pack_changes(r1, r3) == {"layouts", "art-act1", "art-act2"}
+    pins_by_content = {}
+    for manifest in (r1, r2, r3):
+        for pack in manifest["packs"]:
+            assert pins_by_content.setdefault(pack["content_id"], pack["file_list"]) == pack["file_list"]
     assert r3["packs"] == r4["packs"]
     assert [p for p in r4_inventory if r4_inventory[p] != r3_inventory[p]] == [
         "SYNTH.MPQ/DATA/LOCAL/LNG/STRINGS/EMPTY.JSON"
@@ -93,9 +97,9 @@ def main():
     feed = read(valid / "mixed-feed.json")
     assert feed["schema_version"] == 3
     assert len({entry["product_id"] for entry in feed["products"]}) == 4
-    feed_files = [valid / "sequence-r2.json", valid / "companion.json",
-                  PACKS / "valid" / "sequence-r3.json", valid / "legacy-schema3.json"]
+    feed_files = [valid / f"{name}.json" for name in ("sequence-r2", "companion", "inline-schema4", "legacy-schema3")]
     schemas = []
+    roots, saves = set(), set()
     for entry, path in zip(feed["products"], feed_files, strict=True):
         pin = entry["recommended"]
         data = path.read_bytes()
@@ -104,7 +108,27 @@ def main():
         assert entry["product_id"] == manifest["product_id"]
         assert pin["release_id"] == manifest["release_id"]
         schemas.append(manifest["schema_version"])
+        roots.add(manifest["install_root"].upper())
+        saves.add(manifest["saves"]["folder"].upper())
     assert schemas == [5, 5, 4, 3]
+    assert len(roots) == len(saves) == len(feed_files)
+    assert not inline_pack_problems(read(valid / "inline-schema4.json"))
+
+    baseline = load_inventory(r1)
+    target = load_inventory(r2)
+    assert baseline.keys() - target.keys(), "the schema-5 target must remove a file"
+    legacy_files = [{k: v for k, v in row.items() if k != "pack"} for row in baseline.values()]
+    legacy = read(valid / "migration-schema3.json")
+    inline = read(valid / "migration-schema4.json")
+    for previous, schema, files in ((legacy, 3, legacy_files), (inline, 4, baseline.values())):
+        assert previous["schema_version"] == schema
+        assert previous["release_id"] != r2["release_id"]
+        for field in ("product_id", "install_root", "saves"):
+            assert previous[field] == r2[field], field
+        assert sorted(previous["files"], key=lambda row: row["path"]) == sorted(files, key=lambda row: row["path"])
+    assert legacy["archive"]["file_count"] == len(legacy_files)
+    assert legacy["archive"]["total_size"] == sum(row["size"] for row in legacy_files)
+    assert not inline_pack_problems(inline)
 
     vectors = {v["name"]: v for v in read(HERE / "encoding-vectors.json")}
     for vector in vectors.values():
@@ -132,7 +156,7 @@ def main():
             assert paths & core_paths
         else:
             assert any(p.startswith(c + "/") for p in paths for c in core_paths)
-    print("OK: schema-5 pins, schema-4 inventory parity, release sequence, mixed feed and encoding vectors")
+    print("OK: schema-5 pins, schema-4 inventory parity, migration baselines, mixed feed and encoding vectors")
 
 
 if __name__ == "__main__":

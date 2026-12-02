@@ -25,10 +25,10 @@
       "product_id": "synth",
       "availability": "available",
       "recommended": {
-        "release_id": "synth-1.2.0",
-        "manifest_url": "https://cdn.example.com/inline-packs/r3/release-manifest.json",
-        "manifest_size": 6126,
-        "manifest_sha256": "32557a8c84f6d2707de327e2460c083fd45f9c0f7dd5b4fd45554efd85e284f2"
+        "release_id": "synth-inline-1.0.0",
+        "manifest_url": "https://cdn.example.com/inline-packs/r1/release-manifest.json",
+        "manifest_size": 2620,
+        "manifest_sha256": "8ac4401b7d86e31f42998f9824eb72b3d8d6a11cb24f008ceef589a64070b219"
       }
     },
     {

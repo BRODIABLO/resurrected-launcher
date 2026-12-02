@@ -76,7 +76,7 @@ The [schema-5 specification](../specs/release-file-lists.md) and its [shared fix
 
 1. Select schema 5 from release configuration. Use the existing configured product, paths, pack groups, save metadata and compatibility. Keep the feed at schema 3, including when its products use different manifest schemas.
 2. Write a strict file-list document per pack and pin its exact bytes in the manifest. Preserve the schema-4 pack content ID and archive rules. List shipped defaults and their prior hashes in release metadata. Read earlier manifest and file-list formats to derive that same-product history, including prior managed files at the same path.
-3. Enforce per-document and aggregate limits before publishing. Check reuse against exact asset pins, retain assets that any published release references, and publish the feed last. The spec covers publishing new file lists together with existing pack archives.
+3. Enforce per-document and aggregate limits before publishing. Carry forward exact verified file-list descriptors for unchanged content IDs independently of archive reuse. Follow the spec's replacement rule if an asset is unavailable. Retain assets that any published release references, and publish the feed last.
 4. Copy and verify the schema-5 fixtures alongside the schema-4 fixtures. Use the schema-5-aware launcher validator with every local list. Reuse the existing archive validation and supply explicit reuse evidence for earlier archive assets.
 5. Set the minimum launcher version from the first released schema-5-capable launcher. Obtain owner approval for product feed promotion after that launcher ships.
 

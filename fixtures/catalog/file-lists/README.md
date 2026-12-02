@@ -10,7 +10,8 @@ These fixtures accompany the [schema-5 contract](../../../docs/specs/release-fil
 | `valid/policy-only-r4.json` | Same list and archive pins as r3. A former managed path becomes a shipped default and has a previous-default hash. |
 | `valid/packs-and-archive.json` | The baseline with the optional complete archive. |
 | `valid/companion.json` | A second schema-5 product uses an identical core list from a different URL. Its release ID matches r2's, with a different install root, save folder, archive and ownership policy. |
-| `valid/mixed-feed.json` | Recommends r2, the companion, the [schema-4 r3 fixture](../packs/valid/sequence-r3.json), and `legacy-schema3.json`. The schema-3 copy keeps its bytes stable on all checkouts. |
+| `valid/mixed-feed.json` | Recommends r2, the companion, `inline-schema4.json`, and `legacy-schema3.json`, with distinct mod and save folders. The schema-4 fixture has its own synthetic archive for `mods/InlinePacks`. The schema-3 copy keeps its bytes stable on all checkouts. |
+| `valid/migration-schema3.json`, `valid/migration-schema4.json` | Alternative installed baselines for `synth-depot`. Each has r1's inventory and the same mod and save folders as r2. Recommend schema-5 r2 to exercise a layout edit and managed-file removal. In a separate run, inject a failure during the update and verify restoration of the baseline's release record and files. |
 | `lists/files-<content_id>.json` | One exact file-list body for each unique pack membership in the sequence. Route fixture URLs by descriptor or serve copies under their declared filenames. |
 | `encoding-vectors.json` | Exact UTF-8 JSON carried in `utf8_json`, byte size, raw SHA-256 and the unchanged schema-4 content ID. Includes a zero-byte member, UTF-8 sorting across the UTF-16 boundary, and two valid core encodings that share the same content ID and differ in raw SHA-256. |
 
@@ -40,4 +41,4 @@ Run the independent byte, identity and parity check from the repository root.
 py -3 -B fixtures/catalog/file-lists/check_fixtures.py
 ```
 
-When copying these fixtures into the toolkit, copy the whole folder alongside `packs/` so the checker and mixed feed can use the existing schema-4 fixtures. Record the launcher repository URL and full merged source commit in a `SOURCE` file next to the copy, as for the schema-4 fixtures. Preserve bytes and update by copying from the launcher source.
+When copying these fixtures into the toolkit, copy the whole folder alongside `packs/` so the checker can verify parity and use the existing pack content identity. Record the launcher repository URL and full merged source commit in a `SOURCE` file next to the copy, as for the schema-4 fixtures. Preserve bytes and update by copying from the launcher source.
