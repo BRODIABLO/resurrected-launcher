@@ -943,9 +943,10 @@ describe("journey states", () => {
     expect(screen.getByText("Checked 3 of 4 files")).toBeTruthy();
 
     await emit(at("activating", { boundary: "staged_inventory_verified" }));
-    expect(screen.getByText("Installing files")).toBeTruthy();
+    expect(screen.getByText("Backing up current files")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBeNull();
     await emit(at("activating", { boundary: "live_moved_to_backup", files_done: 1, files_total: 4 }));
+    expect(screen.getByText("Installing files")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBe("25");
 
     await emit(at("verifying", { boundary: "staged_moved_to_live", files_done: 2, files_total: 4 }));
@@ -955,6 +956,29 @@ describe("journey states", () => {
     await emit(at("cleaning_up", { boundary: "installed_record_committed" }));
     expect(screen.getByText("Finishing up")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // issue 307: a failed step rolling back never reads as installing.
+  it("a rollback after a failure says it is restoring the previous files", async () => {
+    const { api } = mount("downloading");
+    await screen.findByText(/Downloading alpha 0\.4\.2/);
+    const at = (phase: ProgressEvent["phase"], boundary: string, files: [number, number] | null): ProgressEvent => ({
+      product_id: "pd2r",
+      kind: "install",
+      phase,
+      boundary,
+      bytes_done: null,
+      bytes_total: null,
+      files_done: files?.[0] ?? null,
+      files_total: files?.[1] ?? null,
+    });
+    await act(async () => api.emitProgress(at("recovering", "rollback_started", [1, 4])));
+    expect(screen.getByText("Restoring the previous files")).toBeTruthy();
+    expect(screen.queryByText("Installing files")).toBeNull();
+    expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => api.emitProgress(at("cleaning_up", "rollback_verified", null)));
+    expect(screen.getByText("Restoring the previous files")).toBeTruthy();
+    expect(screen.queryByText("Finishing up")).toBeNull();
   });
 
   it("repair shows files checked and to restore", async () => {

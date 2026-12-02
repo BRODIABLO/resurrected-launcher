@@ -226,10 +226,9 @@ fn read_percent(mut out: impl Read, percent: &AtomicU64) {
 
 /// `  42% 12 - path` -> 42.
 fn parse_percent(line: &[u8]) -> Option<u64> {
-    let (n, _) = std::str::from_utf8(line)
-        .ok()?
-        .trim_start()
-        .split_once('%')?;
+    // Only the bytes before `%`: the file name after it may not be UTF-8.
+    let n = &line[..line.iter().position(|&b| b == b'%')?];
+    let n = std::str::from_utf8(n).ok()?.trim_start();
     n.parse().ok().filter(|p| *p <= 100)
 }
 
@@ -459,7 +458,20 @@ pub fn extract_packs(
         validate(&seven_zip.list(&archive, kind)?, &pack.inventory, top)?;
         listed.push((archive, kind, pack.archive.size));
     }
-    let total = listed.iter().map(|l| l.2).sum();
+    // Clean install copies what no fetched pack holds from the live root; those
+    // bytes count toward unpacking too.
+    let fetched: std::collections::HashSet<_> = (packs.iter())
+        .flat_map(|&i| manifest.packs[i].inventory.files())
+        .map(|f| &f.path)
+        .collect();
+    let local: u64 = match local_root {
+        Some(_) => (manifest.inventory.files().iter())
+            .filter(|f| !fetched.contains(&f.path))
+            .map(|f| f.size)
+            .sum(),
+        None => 0,
+    };
+    let total = listed.iter().map(|l| l.2).sum::<u64>() + local;
     let mut done = 0;
     fs::create_dir(staging).map_err(|e| io_error("creating staging", staging, e))?;
     let result = (|| {
@@ -497,7 +509,10 @@ pub fn extract_packs(
                 fs::create_dir_all(parent).map_err(|e| io_error("creating", parent, e))?;
             }
             fs::copy(&from, &to).map_err(|e| io_error("copying", &from, e))?;
+            done = (done + f.size).min(total);
+            progress(done, total);
         }
+        progress(total, total);
         Ok(())
     })();
     if result.is_err() {

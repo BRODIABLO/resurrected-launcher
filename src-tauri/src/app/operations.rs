@@ -797,19 +797,24 @@ impl<F: Fn(ProgressEvent)> Progress<F> {
     /// Emits `(done, total)` as bytes or files of the running step's phase,
     /// rate-limited except the final one.
     fn count(&self, done: u64, total: u64, files: bool) {
-        let (Ok(boundary), Ok(phase)) = (self.reached.lock(), self.phase.lock()) else {
+        // Each lock is released before the emit.
+        let (Ok(boundary), Ok(phase)) = (
+            self.reached.lock().map(|b| *b),
+            self.phase.lock().map(|p| *p),
+        ) else {
             return;
         };
-        let (boundary, phase) = (*boundary, *phase);
-        let Ok(mut counted) = self.counted.lock() else {
-            return;
-        };
-        let recent = counted.is_some_and(|t| t.elapsed() < COUNT_INTERVAL);
-        // An unknown total (0) is rate-limited throughout.
-        if recent && (total == 0 || done < total) {
-            return;
+        {
+            let Ok(mut counted) = self.counted.lock() else {
+                return;
+            };
+            let recent = counted.is_some_and(|t| t.elapsed() < COUNT_INTERVAL);
+            // An unknown total (0) is rate-limited throughout.
+            if recent && (total == 0 || done < total) {
+                return;
+            }
+            *counted = Some(Instant::now());
         }
-        *counted = Some(Instant::now());
         let mut e = self.event(phase, boundary);
         if files {
             (e.files_done, e.files_total) = (Some(done), Some(total));
