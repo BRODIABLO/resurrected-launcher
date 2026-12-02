@@ -690,9 +690,18 @@ impl Launcher {
             }
             Err(_) => None,
         };
-        for product in &self.known_products() {
+        let pending = root
+            .as_deref()
+            .map_or_else(Default::default, |d2r| self.cached_pending_products(d2r));
+        let mut products = self.known_products();
+        for product in &pending {
+            if !products.contains(product) {
+                products.push(product.clone());
+            }
+        }
+        for product in &products {
             // Coming soon and not installed: nothing to recover, nothing to log (#234).
-            if self.is_coming_soon(product) {
+            if !pending.contains(product) && self.is_coming_soon(product) {
                 continue;
             }
             // A failure leaves the journal; readiness then reports recovery_required.

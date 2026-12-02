@@ -16,20 +16,21 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::catalog::DEFAULT_FEED_URL;
 use crate::catalog::{
-    manifest_identity, Availability, CatalogManifest, Feed, ReleaseManifest, ReleaseMetadata,
-    FEED_IDENTITY, MAX_SCHEMA5_MANIFEST_SIZE,
+    manifest_identity, Availability, CatalogManifest, Feed, FileListKey, ReleaseManifest,
+    ReleaseMetadata, FEED_IDENTITY, MAX_SCHEMA5_MANIFEST_SIZE,
 };
 use crate::contract::{
-    Boundary, CancelRequest, ErrorCode, FaultInjector, FaultPoint, GameLocation, InjectedFault,
-    LauncherError, NoFaults, OperationKind, OperationOutcome, OperationRequest, OutcomeReport,
-    Phase, ProductId, ProgressEvent, RelativePath, RunningGame, Sha256Digest, Versioned,
+    Boundary, CancelRequest, ErrorCode, ExpectedInventory, FaultInjector, FaultPoint, GameLocation,
+    InjectedFault, LauncherError, NoFaults, OperationKind, OperationOutcome, OperationRequest,
+    OutcomeReport, Phase, ProductId, ProgressEvent, RelativePath, RunningGame, Sha256Digest,
+    Versioned,
 };
 use crate::game::process::running_under;
 use crate::game::readiness::BuildHashCache;
 use crate::game::GameHost;
 use crate::install::download::Downloader;
 use crate::install::extract::SevenZip;
-use crate::install::journal::refuse_pending_journal;
+use crate::install::journal::{has_pending_journals, refuse_pending_journal};
 use crate::install::ops::{self, Env};
 use crate::install::paths::conflicting_roots;
 use crate::install::plan::{self, Conflict, Inspection, Request};
@@ -116,6 +117,21 @@ pub struct CachedReleases {
 
 fn metadata(why: String) -> LauncherError {
     LauncherError::new(ErrorCode::MetadataInvalid, why)
+}
+
+fn read_compact_manifest(digest: &Sha256Digest, path: &Path) -> Option<CatalogManifest> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_SCHEMA5_MANIFEST_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_SCHEMA5_MANIFEST_SIZE
+        || Sha256Digest::from_bytes(Sha256::digest(&bytes).into()) != Some(*digest)
+    {
+        return None;
+    }
+    CatalogManifest::parse(&bytes).ok()
 }
 
 pub(super) fn invalid(why: impl Into<String>) -> LauncherError {
@@ -346,7 +362,7 @@ pub struct Launcher {
 pub(super) struct Running {
     /// Started operations: cancel flag and kind.
     pub(super) ops: HashMap<ProductId, (Arc<AtomicBool>, OperationKind)>,
-    roots: HashMap<ProductId, (PathBuf, u32)>,
+    roots: HashMap<ProductId, (PathBuf, bool)>,
     /// Products whose restart recovery is running.
     pub(super) recovering: HashSet<ProductId>,
     /// Set for good by Quit: `AppHandle::exit` only requests the exit, so nothing
@@ -479,25 +495,27 @@ impl Launcher {
         product: &ProductId,
         d2r: &Path,
     ) -> Result<CatalogManifest, LauncherError> {
-        let current = self.manifest_of(product)?.manifest;
-        if current.schema_version != 5
-            || refuse_pending_journal(&plan::product_root(d2r, &current)).is_err()
-            || locked(&self.state)?.installed_release(product).is_some()
+        let current = self.manifest_of(product).map(|r| r.manifest);
+        if current
+            .as_ref()
+            .is_ok_and(|m| refuse_pending_journal(&plan::product_root(d2r, m)).is_err())
+            || !has_pending_journals(d2r)
         {
-            return Ok(current);
+            return current;
         }
 
         // A first install can leave a journal before a record exists. A later
         // recommendation may point to a different root. Check cached roots of
         // this product without resolving their lists.
-        let earlier = self
-            .releases
-            .earlier(&self.state, product, &current.release_id);
-        let mut pending = earlier
-            .into_iter()
-            .filter(|m| refuse_pending_journal(&plan::product_root(d2r, m)).is_err());
+        let current_id = current.as_ref().map_or("", |m| m.release_id.as_str());
+        let earlier = self.releases.earlier(&self.state, product, current_id);
+        let current_uses_lists = current.as_ref().is_ok_and(|m| m.schema_version == 5);
+        let mut pending = earlier.into_iter().filter(|m| {
+            (m.schema_version == 5 || current_uses_lists)
+                && refuse_pending_journal(&plan::product_root(d2r, m)).is_err()
+        });
         let Some(release) = pending.next() else {
-            return Ok(current);
+            return current;
         };
         if pending.any(|other| {
             other.install_root.as_str().to_uppercase()
@@ -509,6 +527,23 @@ impl Launcher {
             ));
         }
         Ok(release)
+    }
+
+    pub(super) fn cached_pending_products(&self, d2r: &Path) -> HashSet<ProductId> {
+        if !has_pending_journals(d2r) {
+            return HashSet::new();
+        }
+        let candidates =
+            locked(&self.state).map_or_else(|_| Vec::new(), |s| s.compact_manifest_blobs());
+        candidates
+            .into_iter()
+            .filter_map(|(digest, path)| read_compact_manifest(&digest, &path))
+            .filter(|m| {
+                m.schema_version == 5
+                    && refuse_pending_journal(&plan::product_root(d2r, m)).is_err()
+            })
+            .map(|m| m.product_id.clone())
+            .collect()
     }
 
     pub fn new(
@@ -644,7 +679,15 @@ impl Launcher {
                 "a release cannot change its installed product root".into(),
             ));
         }
-        self.check_product_root(&d2r, &release.manifest, reserve_root)?;
+        let uses_file_lists = release.manifest.schema_version == 5
+            || installed
+                .as_ref()
+                .is_some_and(|old| old.manifest.schema_version == 5);
+        self.check_product_root(&d2r, &release.manifest, uses_file_lists, reserve_root)?;
+        if has_pending_journals(&d2r) {
+            let recovering = self.recovery_manifest(&req.product_id, &d2r)?;
+            refuse_pending_journal(&plan::product_root(&d2r, &recovering))?;
+        }
         let resolving_history =
             installed.is_some() && matches!(req.kind, Install | Update | CleanInstall);
         let earlier = if req.kind == CleanInstall || resolving_history {
@@ -661,20 +704,29 @@ impl Launcher {
         } else {
             Vec::new()
         };
+        let mut verified = HashMap::new();
         let earlier = if req.kind == CleanInstall {
             earlier
                 .into_iter()
-                .filter_map(|manifest| self.resolve_inventory(manifest, false, cancel).ok())
+                .filter_map(|manifest| {
+                    self.resolve_inventory(manifest, false, cancel, &mut verified)
+                        .ok()
+                })
                 .collect()
         } else {
             Vec::new()
         };
-        let same = installed
-            .as_ref()
-            .is_some_and(|r| r.sha256 == release.sha256);
-        let allow_network = !req.record_only;
+        let same = installed.as_ref().is_some_and(|r| {
+            r.sha256 == release.sha256 && r.manifest.release_id == release.manifest.release_id
+        });
+        let allow_network = !req.record_only && !req.metadata_cache_only;
         let release = Release {
-            manifest: self.resolve_inventory(release.manifest, allow_network, cancel)?,
+            manifest: self.resolve_inventory(
+                release.manifest,
+                allow_network,
+                cancel,
+                &mut verified,
+            )?,
             sha256: release.sha256,
         };
         let installed = if same {
@@ -683,7 +735,12 @@ impl Launcher {
             installed
                 .map(|r| {
                     Ok::<_, LauncherError>(Release {
-                        manifest: self.resolve_inventory(r.manifest, allow_network, cancel)?,
+                        manifest: self.resolve_inventory(
+                            r.manifest,
+                            allow_network,
+                            cancel,
+                            &mut verified,
+                        )?,
                         sha256: r.sha256,
                     })
                 })
@@ -706,12 +763,22 @@ impl Launcher {
         manifest: CatalogManifest,
         allow_network: bool,
         cancel: &AtomicBool,
+        verified: &mut HashMap<FileListKey, ExpectedInventory>,
     ) -> Result<ReleaseManifest, LauncherError> {
         match manifest {
             CatalogManifest::Inline(m) => Ok(m),
             CatalogManifest::FileLists(m) => m.resolve_packs(|pack| {
-                self.file_lists
-                    .load(pack, allow_network.then_some(&self.downloader), cancel)
+                let key = pack.verification_key();
+                if let Some(inventory) = verified.get(&key) {
+                    return Ok(pack.with_inventory(inventory.clone()));
+                }
+                let resolved = self.file_lists.load(
+                    pack,
+                    allow_network.then_some(&self.downloader),
+                    cancel,
+                )?;
+                verified.insert(key, resolved.inventory.clone());
+                Ok(resolved)
             }),
         }
     }
@@ -720,14 +787,13 @@ impl Launcher {
         &self,
         d2r: &Path,
         metadata: &ReleaseMetadata,
+        uses_file_lists: bool,
         reserve: bool,
     ) -> Result<(), LauncherError> {
         let mut running = self.running();
         let root = plan::product_root(d2r, metadata);
-        let check = |other: &ProductId, other_root: &Path, other_schema| {
-            if (metadata.schema_version == 5 || other_schema == 5)
-                && conflicting_roots(&root, other_root)
-            {
+        let check = |other: &ProductId, other_root: &Path, other_uses_file_lists| {
+            if (uses_file_lists || other_uses_file_lists) && conflicting_roots(&root, other_root) {
                 return Err(LauncherError::new(
                     ErrorCode::MetadataInvalid,
                     format!(
@@ -738,9 +804,9 @@ impl Launcher {
             }
             Ok(())
         };
-        for (other, (path, schema)) in &running.roots {
+        for (other, (path, external)) in &running.roots {
             if *other != metadata.product_id {
-                check(other, path, *schema)?;
+                check(other, path, *external)?;
             }
         }
         let mut state = locked(&self.state)?;
@@ -753,20 +819,19 @@ impl Launcher {
             .cloned()
             .collect();
         for record in &others {
-            match self.releases.installed(&mut state, record) {
-                Ok(other) => check(
-                    &record.product_id,
-                    &plan::product_root(d2r, &other.manifest),
-                    other.manifest.schema_version,
-                )?,
-                Err(e) if metadata.schema_version == 5 => return Err(e),
-                Err(_) => {}
-            }
+            // Without the pinned manifest we cannot establish a separate
+            // destination, even for an incoming inline release.
+            let other = self.releases.installed(&mut state, record)?;
+            check(
+                &record.product_id,
+                &plan::product_root(d2r, &other.manifest),
+                other.manifest.schema_version == 5,
+            )?;
         }
         if reserve {
             running
                 .roots
-                .insert(metadata.product_id.clone(), (root, metadata.schema_version));
+                .insert(metadata.product_id.clone(), (root, uses_file_lists));
         }
         Ok(())
     }
@@ -782,19 +847,7 @@ impl Launcher {
         drop(state);
         let mut referenced = HashSet::new();
         for (digest, path) in &candidates {
-            let mut bytes = Vec::new();
-            let Ok(_) = std::fs::File::open(path).and_then(|f| {
-                f.take(MAX_SCHEMA5_MANIFEST_SIZE + 1)
-                    .read_to_end(&mut bytes)
-            }) else {
-                return;
-            };
-            if bytes.len() as u64 > MAX_SCHEMA5_MANIFEST_SIZE
-                || Sha256Digest::from_bytes(Sha256::digest(&bytes).into()) != Some(*digest)
-            {
-                return;
-            }
-            let Ok(manifest) = CatalogManifest::parse(&bytes) else {
+            let Some(manifest) = read_compact_manifest(digest, path) else {
                 return;
             };
             if let CatalogManifest::FileLists(m) = manifest {
@@ -810,7 +863,19 @@ impl Launcher {
         let Ok(state) = locked(&self.state) else {
             return;
         };
-        if state.compact_manifest_blobs() == candidates {
+        let pending = state
+            .preferences()
+            .d2r_location
+            .as_deref()
+            .into_iter()
+            .chain(
+                state
+                    .installed_releases()
+                    .iter()
+                    .filter_map(|r| r.d2r_location.as_deref()),
+            )
+            .any(has_pending_journals);
+        if !pending && state.compact_manifest_blobs() == candidates {
             self.file_lists.prune(&referenced);
         }
     }
@@ -1294,7 +1359,7 @@ impl Launcher {
         };
         let _reserved = Recovering(self, product_id);
         let manifest = self.recovery_manifest(product_id, &d2r)?;
-        self.check_product_root(&d2r, &manifest, true)?;
+        self.check_product_root(&d2r, &manifest, manifest.schema_version == 5, true)?;
         let cancel = AtomicBool::new(false);
         let host = GameAware {
             host: &*self.host,

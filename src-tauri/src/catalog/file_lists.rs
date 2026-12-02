@@ -27,6 +27,16 @@ pub struct FileListRef {
     pub sha256: Sha256Digest,
 }
 
+/// The verification inputs for list bytes, independent of the archive and release.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub(crate) struct FileListKey {
+    digest: Sha256Digest,
+    size: u64,
+    content_id: String,
+    file_count: u64,
+    total_size: u64,
+}
+
 impl FileListRef {
     pub fn asset_name(&self) -> &str {
         self.url.rsplit('/').next().unwrap_or_default()
@@ -111,6 +121,25 @@ pub(crate) struct FileListPack {
 }
 
 impl FileListPack {
+    pub(crate) fn verification_key(&self) -> FileListKey {
+        FileListKey {
+            digest: self.list.sha256,
+            size: self.list.size,
+            content_id: self.content_id.clone(),
+            file_count: self.file_count,
+            total_size: self.total_size,
+        }
+    }
+
+    pub(crate) fn with_inventory(&self, inventory: ExpectedInventory) -> Pack {
+        Pack {
+            name: self.name.clone(),
+            content_id: self.content_id.clone(),
+            archive: self.archive.clone(),
+            inventory,
+        }
+    }
+
     fn parse(field: &str, raw: RawPack) -> Result<Self, CatalogError> {
         let name = check::ident(&format!("{field}.name"), raw.name)?;
         let id_field = format!("{field}.content_id");
@@ -192,13 +221,9 @@ impl FileListPack {
             }
             .into());
         }
-        Ok(Pack {
-            name: self.name.clone(),
-            content_id: self.content_id.clone(),
-            archive: self.archive.clone(),
-            inventory: ExpectedInventory::new(files, Vec::new())
-                .map_err(CatalogError::Inventory)?,
-        })
+        let inventory =
+            ExpectedInventory::new(files, Vec::new()).map_err(CatalogError::Inventory)?;
+        Ok(self.with_inventory(inventory))
     }
 }
 

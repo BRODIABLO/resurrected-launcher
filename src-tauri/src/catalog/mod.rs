@@ -26,8 +26,8 @@ pub use feed::{
     old_launcher_size_note, Availability, Feed, FeedProduct, ReleasePointer, MAX_MANIFEST_SIZE,
     MAX_SCHEMA3_MANIFEST_SIZE,
 };
+pub(crate) use file_lists::{FileListKey, FileListPack, MAX_SCHEMA5_MANIFEST_SIZE};
 pub use file_lists::{FileListManifest, FileListRef};
-pub(crate) use file_lists::{FileListPack, MAX_SCHEMA5_MANIFEST_SIZE};
 pub use manifest::{
     Archive, ArchiveFormat, CatalogManifest, Compatibility, GameBuild, LoaderBuild, Ownership,
     Pack, Platform, ReleaseManifest, ReleaseMetadata, ReleaseStatus, Saves, Setting,

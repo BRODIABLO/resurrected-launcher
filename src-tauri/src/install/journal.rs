@@ -169,8 +169,26 @@ fn is_clean_backup_of(root: &Path, keep: &Option<PathBuf>) -> bool {
             .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
+const JOURNAL_SUFFIX: &str = ".resurrected-journal.json";
+
 pub(crate) fn journal_path(root: &Path) -> PathBuf {
-    sibling(root, ".resurrected-journal.json")
+    sibling(root, JOURNAL_SUFFIX)
+}
+
+/// Whether recovery might still need metadata at this D2R location.
+pub(crate) fn has_pending_journals(d2r: &Path) -> bool {
+    match fs::read_dir(d2r.join("mods")) {
+        Ok(mut entries) => entries.any(|entry| {
+            entry.map_or(true, |entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .ends_with(JOURNAL_SUFFIX)
+            })
+        }),
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
 }
 
 /// Refuses with [`ErrorCode::RecoveryRequired`] when `root` has a journal, and also

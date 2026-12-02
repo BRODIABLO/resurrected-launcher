@@ -84,6 +84,7 @@ export interface OperationRequest {
   consent_clean_install?: boolean;
   /** Inspection only: plan from the record of the installed files alone; refused without one (issue 300). */
   record_only?: boolean;
+  metadata_cache_only?: boolean;
 }
 
 /** Mirrors `state::InstalledRelease`. */

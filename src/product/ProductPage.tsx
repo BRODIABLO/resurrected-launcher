@@ -278,13 +278,13 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
     if (installedId) localStorage.setItem(seenKey(product.id), installedId);
   }, [installedId, product.id]);
 
-  // Install shows the space it needs, from a read-only inspection.
+  // Show the install size when the inventory is already available locally.
   const needsInstallInspection = journey === "install";
   const locationPath = state.location?.path;
   useEffect(() => {
     if (!needsInstallInspection) return;
     let live = true;
-    api.inspectOperation({ product_id: product.id, kind: "install" }).then(
+    api.inspectOperation({ product_id: product.id, kind: "install", metadata_cache_only: true }).then(
       (i) => live && setInstallInspection(i),
       () => live && setInstallInspection(null),
     );

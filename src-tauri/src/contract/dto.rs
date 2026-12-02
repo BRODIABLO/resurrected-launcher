@@ -73,6 +73,9 @@ pub struct OperationRequest {
     /// shown before the player clicks Update.
     #[serde(default)]
     pub record_only: bool,
+    /// Background inspection may use a verified local inventory but cannot fetch one.
+    #[serde(default)]
+    pub metadata_cache_only: bool,
 }
 
 /// A user intent to cancel the running operation on one product. During final
@@ -194,6 +197,7 @@ mod tests {
         assert!(!req.acknowledge_save_breaking);
         assert!(!req.consent_clean_install);
         assert!(!req.record_only);
+        assert!(!req.metadata_cache_only);
     }
 
     #[test]

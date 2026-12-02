@@ -144,6 +144,13 @@ fn measured_update(schema: u32) -> Metadata {
         "refresh loads the feed and two manifests only"
     );
     let root = rig.game.product_root(&r1);
+    let background = rig.inspect("install", json!({"metadata_cache_only": true}));
+    assert_eq!(background.is_err(), schema == 5);
+    assert_eq!(
+        rig.server.hits().len(),
+        3,
+        "background inspection never requests a list"
+    );
     successful(&rig, "install", json!({}));
     assert_layout(&root, &r1);
     for list in &first {
@@ -221,7 +228,11 @@ fn single_pack_update_measures_schema_four_and_five_metadata_over_tls() {
         split.manifest.1 + split.lists.1 < inline.manifest.1,
         "{inline:?} vs {split:?}"
     );
-    println!("Schema 4 {inline:?}; schema 5 {split:?} (request count, response body bytes)");
+    for (schema, m) in [(4, inline), (5, split)] {
+        let requests = m.feed.0 + m.manifest.0 + m.lists.0;
+        let bytes = m.feed.1 + m.manifest.1 + m.lists.1;
+        println!("Schema {schema} {m:?}; metadata total = {requests} requests, {bytes} response-body bytes");
+    }
 }
 
 #[test]
@@ -262,6 +273,33 @@ fn schema_five_repairs_offline_metadata_and_refetches_a_tampered_list() {
     successful(&rig, "repair", json!({}));
     assert_layout(&root, &r1);
     assert_eq!(fs::read(list_cache(&rig, &layout)).unwrap(), layout.bytes);
+}
+
+#[test]
+fn one_inspection_reuses_verified_lists_even_if_cache_writes_fail() {
+    let rig = rig(Box::new(SystemHost));
+    let (mut r1, mut r2) = (pack_release(PACK_1), pack_release(PACK_2));
+    let first = serve(&rig, &mut r1, 5);
+    publish(&rig, &[&r1]);
+    rig.game.product_root(&r1);
+    successful(&rig, "install", json!({}));
+    let dir = rig._state_dir.path().join("file-lists");
+    fs::rename(&dir, dir.with_file_name("held-file-lists")).unwrap();
+    fs::write(&dir, b"test cache write failure").unwrap();
+    let second = serve(&rig, &mut r2, 5);
+    publish(&rig, &[&r2]);
+    let before = rig.server.hits().len();
+    rig.inspect("update", json!({})).unwrap();
+    let hits = rig.server.hits();
+    let actual: std::collections::HashSet<_> = hits[before..].iter().collect();
+    let expected: std::collections::HashSet<_> =
+        first.iter().chain(&second).map(|a| &a.path).collect();
+    assert_eq!(actual, expected);
+    assert_eq!(
+        hits.len() - before,
+        expected.len(),
+        "each shared list is read once"
+    );
 }
 
 #[test]
@@ -391,9 +429,11 @@ fn interrupted_first_install_recovers_the_original_root_after_refresh() {
     }
 
     let mut new = rehome(pack_release(PACK_2), "pd2r", "NewRoot", "new-root");
-    serve(&rig, &mut new, 5);
+    serve(&rig, &mut new, 4);
     publish(&rig, &[&new]);
     let before = rig.server.hits().len();
+    let blocked = rig.inspect("install", json!({})).unwrap_err();
+    assert_eq!(blocked.code, ErrorCode::RecoveryRequired);
     let recovery: RecoveryView = data(
         rig.invoke("recover_product", json!({"product_id": "pd2r"}))
             .unwrap(),
@@ -403,6 +443,106 @@ fn interrupted_first_install_recovers_the_original_root_after_refresh() {
     assert!(!journal.exists());
     assert!(!rig.root(&new).exists());
     assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+}
+
+#[test]
+fn startup_recovers_a_pending_product_removed_from_the_feed() {
+    let host = ArmedCrash::default();
+    let rig = rig(Box::new(host.clone()));
+    let mut first = pack_release(PACK_1);
+    let lists = serve(&rig, &mut first, 5);
+    publish(&rig, &[&first]);
+    let root = rig.game.product_root(&first);
+    let journal = root.with_file_name("PD2R.resurrected-journal.json");
+    host.armed.store(true, Ordering::Relaxed);
+    assert_eq!(rig.run("install", json!({}))["status"], "failed");
+    assert!(journal.exists());
+    for list in &lists {
+        fs::remove_file(list_cache(&rig, list)).unwrap();
+        rig.server.route(&list.path, Reply::Status(404));
+    }
+    publish(&rig, &[]);
+    let before = rig.server.hits().len();
+    let launcher = rig.webview.state::<Arc<Launcher>>();
+    launcher.inner().start_up(rig.webview.app_handle());
+    wait_until("startup catalog refresh", || {
+        matches!(rig.state().catalog, CatalogState::Refreshed { .. })
+    });
+    assert!(!journal.exists());
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    assert!(rig.server.hits()[before..].iter().all(|p| p == FEED));
+}
+
+#[test]
+fn interrupted_file_list_transfer_leaves_the_installed_release_intact() {
+    let rig = rig(Box::new(SystemHost));
+    let (mut r1, mut r2) = (pack_release(PACK_1), pack_release(PACK_2));
+    serve(&rig, &mut r1, 5);
+    publish(&rig, &[&r1]);
+    let root = rig.game.product_root(&r1);
+    successful(&rig, "install", json!({}));
+    let edited = edit_loot_filter(&root);
+
+    let lists = serve(&rig, &mut r2, 5);
+    let missing = layout(&lists, &r2);
+    publish(&rig, &[&r2]);
+    rig.server.once(
+        &missing.path,
+        Reply::Reset {
+            body: missing.bytes.clone(),
+            after: 8,
+        },
+    );
+    let before = rig.server.hits().len();
+    let failure = rig.inspect("update", json!({})).unwrap_err();
+    assert!(matches!(
+        failure.code,
+        ErrorCode::DownloadFailed | ErrorCode::VerificationFailed
+    ));
+    assert_eq!(
+        &rig.server.hits()[before..],
+        std::slice::from_ref(&missing.path)
+    );
+    assert!(!list_cache(&rig, &missing).exists());
+    assert!(!root
+        .with_file_name("PD2R.resurrected-journal.json")
+        .exists());
+    assert_eq!(installed(&rig, "pd2r"), PACK_1);
+    assert_layout(&root, &r1);
+    assert_eq!(fs::read(root.join(LOOT_FILTER)).unwrap(), edited);
+    successful(&rig, "update", json!({}));
+    assert_layout(&root, &r2);
+}
+
+#[test]
+fn an_inline_schema_three_noop_keeps_its_legacy_archive_behavior() {
+    let rig = rig(Box::new(SystemHost));
+    let mut installed_release = release(PD2R_1);
+    serve(&rig, &mut installed_release, 3);
+    publish(&rig, &[&installed_release]);
+    let root = rig.game.product_root(&installed_release);
+    successful(&rig, "install", json!({}));
+    let edited = edit_loot_filter(&root);
+    let mut next = installed_release.clone();
+    let mut doc: Value = serde_json::from_slice(&next.manifest_json).unwrap();
+    doc["release_id"] = json!("inline-unchanged");
+    next.manifest_json = serde_json::to_vec(&doc).unwrap();
+    next.manifest = ReleaseManifest::parse(&next.manifest_json).unwrap();
+    serve(&rig, &mut next, 3);
+    publish(&rig, &[&next]);
+    let before = rig.server.hits().len();
+    successful(&rig, "update", json!({}));
+    let archive = next
+        .manifest
+        .archive
+        .as_ref()
+        .unwrap()
+        .url
+        .strip_prefix(FIXTURE_HOST)
+        .unwrap();
+    assert_eq!(rig.server.hits()[before..], [archive]);
+    assert_eq!(fs::read(root.join(LOOT_FILTER)).unwrap(), edited);
+    assert_eq!(installed(&rig, "pd2r"), next.release_id());
 }
 
 fn rehome(mut release: FixtureRelease, product: &str, folder: &str, id: &str) -> FixtureRelease {
@@ -546,6 +686,21 @@ fn mixed_schema_roots_cannot_alias_a_schema_five_install_or_its_scratch() {
         assert_eq!(rig.server.hits().len(), before);
         assert_eq!(installed(&rig, "pd2r"), PACK_1);
     }
+
+    // An inline target still cannot claim a root when the recorded installed
+    // manifest is gone or damaged and its namespace cannot be established.
+    let launcher = rig.webview.state::<Arc<Launcher>>();
+    launcher
+        .state
+        .lock()
+        .unwrap()
+        .put_cached(&format!("manifest/pd2r/{PACK_1}"), b"{}")
+        .unwrap();
+    let e = rig
+        .inspect("install", json!({"product_id": "project-forever"}))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::MetadataInvalid);
+    assert_layout(&rig.root(&primary), &primary);
 }
 
 #[test]
