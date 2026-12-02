@@ -4,6 +4,8 @@ Status: implemented in launcher 0.2.0. Launcher: [#295](https://github.com/synpo
 
 Schema 4 splits a release's payload into packs: 7z archives that each hold a fixed set of the release's files, so an update or repair downloads only the packs whose files it needs, and an unchanged pack is reused across releases by URL. Everything not stated here is as in [schema 3](release-manifest.md).
 
+The proposed [schema-5 contract](release-file-lists.md) uses the same pack content identity and archive format.
+
 ## Summary of decisions
 
 | Topic | Decision |
@@ -36,7 +38,7 @@ From 0.1.6 on (#277, commit 2224d80), a product whose manifest fails stays apart
 ### Rules
 
 1. A schema-4 manifest has `schema_version: 4`. A launcher that implements this spec accepts manifests with schema 3 and schema 4, and feeds with schema 3 only. Today one constant (`SCHEMA_VERSION`, `catalog/mod.rs:37`) checks both feed and manifest in `check::parse`, so the implementation must split it. The toolkit has the same issue: `CATALOG_SCHEMA` covers both documents in `release/package_release.py`.
-2. A manifest with schema 5 or higher stays `launcher_update_required`. A manifest with schema 2 or lower stays `metadata_invalid`, whether the key is spelled `schema_version` or `schemaVersion` (the old launcher reads both spellings).
+2. On launcher 0.2.0, a manifest with schema 5 or higher is `launcher_update_required`. A manifest with schema 2 or lower stays `metadata_invalid`, whether the key is spelled `schema_version` or `schemaVersion` (the old launcher reads both spellings).
 3. A schema-4 manifest carries every schema-3 field with the same rules, optional fields included (`save_format_version`, `unnumbered_compatible_releases`, `pe_timestamp`, `loader_builds`, `release_notes_header_image`). Every launcher that reads schema 4 also parses them, so the schema-3 rollout gates on those fields (#213, #290) do not apply inside schema 4.
 4. `min_launcher_version` in a schema-4 manifest is at least 0.2.0, the first launcher release that reads schema 4. Old launchers never reach this check (see above). It protects launchers that read schema 4 from later additions.
 5. The packager emits schema 3 unchanged in legacy mode (no packs) and schema 4 only in pack mode. A schema-4 manifest without `packs` is invalid, so the mode cannot be ambiguous.

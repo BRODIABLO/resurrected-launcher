@@ -1,0 +1,45 @@
+{
+  "schema_version": 3,
+  "products": [
+    {
+      "product_id": "synth-depot",
+      "availability": "available",
+      "recommended": {
+        "release_id": "synth-1.1.0",
+        "manifest_url": "https://cdn.example.com/depot/r2/release-manifest.json",
+        "manifest_size": 5270,
+        "manifest_sha256": "cc787ca08230e21e1e9df39d0420bc0c575e0f57142916d4cb8c49855b3df2cf"
+      }
+    },
+    {
+      "product_id": "synth-companion",
+      "availability": "available",
+      "recommended": {
+        "release_id": "synth-1.1.0",
+        "manifest_url": "https://cdn.example.com/companion/r1/release-manifest.json",
+        "manifest_size": 1900,
+        "manifest_sha256": "1e1fa5f65f546f9e17a62962e87c036761270c8ea79433654388ba1eeb90cff4"
+      }
+    },
+    {
+      "product_id": "synth",
+      "availability": "available",
+      "recommended": {
+        "release_id": "synth-inline-1.0.0",
+        "manifest_url": "https://cdn.example.com/inline-packs/r1/release-manifest.json",
+        "manifest_size": 2620,
+        "manifest_sha256": "8ac4401b7d86e31f42998f9824eb72b3d8d6a11cb24f008ceef589a64070b219"
+      }
+    },
+    {
+      "product_id": "pd2r",
+      "availability": "available",
+      "recommended": {
+        "release_id": "pd2r-0.4.0-alpha.1",
+        "manifest_url": "https://cdn.example.com/legacy/r1/release-manifest.json",
+        "manifest_size": 3179,
+        "manifest_sha256": "8baa5157fda7c458d750e74c72118adff51b2a6c0c7335305cce74ef7541c108"
+      }
+    }
+  ]
+}
