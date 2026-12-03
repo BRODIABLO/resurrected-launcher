@@ -138,11 +138,44 @@ pub struct Setting {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Compatibility {
     pub game_builds: Vec<GameBuild>,
+    /// Supported D2RLoader `MAJOR.MINOR` series, e.g. `1.4` (#313). When set,
+    /// `loader_versions` and `loader_builds` are empty.
+    pub loader_series: Vec<String>,
+    /// Exact loader versions (manifests without `loader_series`).
     pub loader_versions: Vec<String>,
     /// Pinned loader files. Optional in schema 3 (empty when absent); when present,
     /// every entry of `loader_versions` has at least one.
     pub loader_builds: Vec<LoaderBuild>,
     pub required_settings: Vec<Setting>,
+}
+
+impl Compatibility {
+    /// Whether a loader file's ProductVersion is allowed: any patch or prerelease of
+    /// a `loader_series`, else exactly one of `loader_versions`.
+    pub fn allows_loader(&self, version: &str) -> bool {
+        if self.loader_series.is_empty() {
+            return self.loader_versions.iter().any(|v| v == version);
+        }
+        check::semver("loader version", version).is_ok()
+            && version
+                .split('-')
+                .next()
+                .and_then(|core| check::version("loader version", core).ok())
+                .is_some_and(|[major, minor, _]| {
+                    self.loader_series.contains(&format!("{major}.{minor}"))
+                })
+    }
+
+    /// What loader guidance lists: each series as `1.4.x`, else the exact versions.
+    pub fn allowed_loaders(&self) -> Vec<String> {
+        if self.loader_series.is_empty() {
+            return self.loader_versions.clone();
+        }
+        self.loader_series
+            .iter()
+            .map(|s| format!("{s}.x"))
+            .collect()
+    }
 }
 
 /// Saves are never part of the payload; this only says where they are and whether
@@ -449,10 +482,15 @@ where
 #[serde(deny_unknown_fields)]
 struct RawCompatibility {
     game_builds: Vec<RawGameBuild>,
-    loader_versions: Vec<String>,
-    /// Added after schema 3 shipped, so manifests without it still parse.
-    #[serde(default)]
-    loader_builds: Vec<RawLoaderBuild>,
+    /// #313: replaces `loader_versions` and `loader_builds`; exactly one of the two is present.
+    /// `present`: an explicit `null` is refused, as before these became optional.
+    #[serde(default, deserialize_with = "present")]
+    loader_series: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "present")]
+    loader_versions: Option<Vec<String>>,
+    /// Added after schema 3 shipped, so manifests without it still parse. Only with `loader_versions`.
+    #[serde(default, deserialize_with = "present")]
+    loader_builds: Option<Vec<RawLoaderBuild>>,
     required_settings: Vec<RawSetting>,
 }
 
@@ -736,22 +774,54 @@ impl RawManifest {
         if c.game_builds.is_empty() {
             return Err(invalid("compatibility.game_builds", "must not be empty"));
         }
-        if c.loader_versions.is_empty() {
-            return Err(invalid(
-                "compatibility.loader_versions",
-                "must not be empty",
-            ));
-        }
-        let loader_versions = each(
-            "compatibility.loader_versions",
-            c.loader_versions,
-            |f, v| {
-                check::semver(f, &v)?;
-                Ok(v)
-            },
-        )?;
+        let malformed = |m: &str| CatalogError::Malformed(format!("compatibility: {m}"));
+        // #313: exactly one of `loader_series` (any patch of a series) and the exact
+        // `loader_versions`; `loader_builds` pins only exact versions.
+        let (loader_series, raw_versions, raw_builds) = match (c.loader_series, c.loader_versions) {
+            (Some(_), Some(_)) => {
+                return Err(malformed(
+                    "`loader_series` and `loader_versions` are exclusive",
+                ))
+            }
+            (None, None) => {
+                return Err(malformed(
+                    "missing field `loader_series` or `loader_versions`",
+                ))
+            }
+            (Some(raw), None) => {
+                if c.loader_builds.is_some() {
+                    return Err(malformed("`loader_builds` needs `loader_versions`"));
+                }
+                if raw.is_empty() {
+                    return Err(invalid("compatibility.loader_series", "must not be empty"));
+                }
+                let mut series: Vec<String> = Vec::with_capacity(raw.len());
+                for (i, s) in raw.into_iter().enumerate() {
+                    let field = format!("compatibility.loader_series[{i}]");
+                    check::series(&field, &s)?;
+                    if series.contains(&s) {
+                        return Err(invalid(field, "duplicate series"));
+                    }
+                    series.push(s);
+                }
+                (series, Vec::new(), Vec::new())
+            }
+            (None, Some(versions)) => {
+                if versions.is_empty() {
+                    return Err(invalid(
+                        "compatibility.loader_versions",
+                        "must not be empty",
+                    ));
+                }
+                (Vec::new(), versions, c.loader_builds.unwrap_or_default())
+            }
+        };
+        let loader_versions = each("compatibility.loader_versions", raw_versions, |f, v| {
+            check::semver(f, &v)?;
+            Ok(v)
+        })?;
         let mut loader_builds: Vec<LoaderBuild> = Vec::new();
-        for (i, b) in c.loader_builds.into_iter().enumerate() {
+        for (i, b) in raw_builds.into_iter().enumerate() {
             let field = format!("compatibility.loader_builds[{i}]");
             if !loader_versions.contains(&b.version) {
                 return Err(invalid(
@@ -799,6 +869,7 @@ impl RawManifest {
                     pe_timestamp: g.pe_timestamp,
                 })
             })?,
+            loader_series,
             loader_versions,
             loader_builds,
             required_settings: each(

@@ -654,3 +654,49 @@ fn mtimes(root: &Path) -> Vec<(PathBuf, SystemTime)> {
     all.sort();
     all
 }
+
+/// #313: a schema-5 release allows every patch and prerelease of its loader series, and an
+/// installed exact-pin release whose loader the player moved to 1.4 is fixed by Update.
+#[test]
+fn loader_series_accepts_any_patch_or_prerelease_and_update_fixes_from_exact_pins() {
+    let game = game_dir();
+    let loc = location(game.path());
+    let mut series = manifest("new");
+    series.compatibility.loader_versions = Vec::new();
+    series.compatibility.loader_series = vec!["1.4".into()];
+    for v in ["1.4.0-beta", "1.4.0", "1.4.9", "1.4.10-rc.1"] {
+        let host = FakeHost::with_versions("3.3.93847", v, v);
+        let f = facts(Some(&loc), Some(&series), None);
+        let r = run(&f, &host);
+        assert!(
+            !matches!(
+                r,
+                Readiness::LoaderUnsupported { .. } | Readiness::LoaderModified { .. }
+            ),
+            "{v}: {r:?}"
+        );
+    }
+    let unsupported = |found: &str, allowed: &[&str], update_fixes| Readiness::LoaderUnsupported {
+        found: found.into(),
+        allowed: allowed.iter().map(|s| s.to_string()).collect(),
+        update_fixes,
+    };
+    for v in ["1.3.1-beta", "1.5.0", "2.4.0", "1.40.0", "1.4"] {
+        let host = FakeHost::with_versions("3.3.93847", v, v);
+        let f = facts(Some(&loc), Some(&series), None);
+        assert_eq!(run(&f, &host), unsupported(v, &["1.4.x"], false), "{v}");
+    }
+    // Mixed: a 1.4 loader with a 1.3 core is still refused, against the core.
+    let host = FakeHost::with_versions("3.3.93847", "1.4.0-beta", "1.3.1-beta");
+    let f = facts(Some(&loc), Some(&series), None);
+    assert_eq!(run(&f, &host), unsupported("1.3.1-beta", &["1.4.x"], false));
+
+    let mut old = manifest("old");
+    old.compatibility.loader_versions = vec!["1.3.1-beta".into()];
+    let host = FakeHost::with_versions("3.3.93847", "1.4.0-beta", "1.4.0-beta");
+    let f = facts(Some(&loc), Some(&old), Some(&series));
+    assert_eq!(
+        run(&f, &host),
+        unsupported("1.4.0-beta", &["1.3.1-beta"], true)
+    );
+}

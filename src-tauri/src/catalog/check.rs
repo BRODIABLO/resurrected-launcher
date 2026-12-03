@@ -205,6 +205,19 @@ pub(super) fn semver(field: &str, s: &str) -> Result<(), CatalogError> {
     }
 }
 
+/// A D2RLoader series, `MAJOR.MINOR` in canonical form (`1.4`, not `1.04` or `1.4.0`).
+pub(super) fn series(field: &str, s: &str) -> Result<(), CatalogError> {
+    let ok = matches!(version(field, &format!("{s}.0")), Ok([major, minor, _]) if format!("{major}.{minor}") == s);
+    if ok {
+        Ok(())
+    } else {
+        Err(CatalogError::InvalidField {
+            field: field.to_owned(),
+            reason: "must be MAJOR.MINOR",
+        })
+    }
+}
+
 /// `YYYY-MM-DD`.
 pub(super) fn date(field: &str, s: String) -> Result<String, CatalogError> {
     let b = s.as_bytes();
