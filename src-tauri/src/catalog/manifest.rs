@@ -483,12 +483,13 @@ where
 struct RawCompatibility {
     game_builds: Vec<RawGameBuild>,
     /// #313: replaces `loader_versions` and `loader_builds`; exactly one of the two is present.
-    #[serde(default)]
+    /// `present`: an explicit `null` is refused, as before these became optional.
+    #[serde(default, deserialize_with = "present")]
     loader_series: Option<Vec<String>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present")]
     loader_versions: Option<Vec<String>>,
     /// Added after schema 3 shipped, so manifests without it still parse. Only with `loader_versions`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present")]
     loader_builds: Option<Vec<RawLoaderBuild>>,
     required_settings: Vec<RawSetting>,
 }

@@ -1078,3 +1078,20 @@ fn published_exact_version_manifests_keep_their_exact_loader_versions() {
         );
     }
 }
+
+#[test]
+fn null_loader_keys_stay_malformed() {
+    let base: serde_json::Value =
+        serde_json::from_slice(&fixture("loader-series/valid/series-1.4.json")).unwrap();
+    for key in ["loader_builds", "loader_versions"] {
+        let mut m = base.clone();
+        m["compatibility"][key] = serde_json::Value::Null;
+        let got = ReleaseManifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap_err();
+        assert_eq!(class(&got), "Malformed", "{key}: {got}");
+    }
+    let mut m = base;
+    m["compatibility"]["loader_series"] = serde_json::Value::Null;
+    m["compatibility"]["loader_versions"] = serde_json::json!(["1.4.0"]);
+    let got = ReleaseManifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap_err();
+    assert_eq!(class(&got), "Malformed", "{got}");
+}
