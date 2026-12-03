@@ -67,7 +67,8 @@ pub enum Readiness {
     },
     /// `D2RLoader.exe` or `D2RCore.dll` is absent or has no readable ProductVersion.
     LoaderMissing,
-    /// A loader file's ProductVersion is not in `compatibility.loader_versions`.
+    /// A loader file's ProductVersion is outside the release's `loader_series`
+    /// or not one of its exact `loader_versions`.
     LoaderUnsupported {
         /// The first disallowed ProductVersion, `D2RLoader.exe` checked before `D2RCore.dll`.
         found: String,
@@ -130,7 +131,8 @@ pub struct LoaderGuidance {
     /// The ProductVersion found: disallowed for `loader_unsupported`, allowed but with
     /// unofficial bytes for `loader_modified`; `None` when the loader is missing.
     pub found: Option<String>,
-    /// The loader versions the release allows (`compatibility.loader_versions`).
+    /// The loader versions the release allows: each series as `1.4.x`,
+    /// else the exact `compatibility.loader_versions`.
     pub allowed: Vec<String>,
     /// Always [`LOADER_DOWNLOAD_PAGE`].
     pub download_page: String,

@@ -960,3 +960,121 @@ fn ownership_of_a_30k_file_release_is_a_lookup_with_the_same_answers() {
     // A scan per call took minutes here; a lookup takes milliseconds.
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
+
+// #313: D2RLoader series, the shared fixtures in `fixtures/catalog/loader-series/`.
+
+fn series_dir(sub: &str) -> Vec<(String, Vec<u8>)> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../fixtures/catalog/loader-series")
+        .join(sub);
+    let mut out: Vec<(String, Vec<u8>)> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().into_string().unwrap(),
+                fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn every_valid_series_fixture_parses_without_exact_loader_pins() {
+    let valid = series_dir("valid");
+    assert_eq!(valid.len(), 3);
+    for (name, bytes) in valid {
+        let m = ReleaseManifest::parse(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let c = &m.compatibility;
+        assert!(!c.loader_series.is_empty(), "{name}");
+        assert!(
+            c.loader_versions.is_empty() && c.loader_builds.is_empty(),
+            "{name}"
+        );
+        assert!(c.allows_loader("1.4.0-beta"), "{name}");
+        assert!(!c.allows_loader("1.3.1-beta"), "{name}");
+    }
+    let m = ReleaseManifest::parse(&fixture("loader-series/valid/series-multiple.json")).unwrap();
+    assert_eq!(
+        m.compatibility.allowed_loaders(),
+        ["1.4.x", "1.5.x", "2.0.x"]
+    );
+    assert!(m.compatibility.allows_loader("1.5.3") && m.compatibility.allows_loader("2.0.0-rc.1"));
+    assert!(!m.compatibility.allows_loader("2.1.0"));
+}
+
+#[test]
+fn every_invalid_series_fixture_fails_with_the_spec_error_class() {
+    let expected = [
+        ("loader-missing", "Malformed"),
+        ("series-and-builds", "Malformed"),
+        ("series-and-versions", "Malformed"),
+        ("series-duplicate", "InvalidField"),
+        ("series-empty", "InvalidField"),
+        ("series-format", "InvalidField"),
+        ("series-format_leading-zero", "InvalidField"),
+        ("series-format_major-only", "InvalidField"),
+        ("series-format_prerelease", "InvalidField"),
+    ];
+    let on_disk = series_dir("invalid");
+    let names: Vec<&str> = on_disk
+        .iter()
+        .map(|(n, _)| n.strip_suffix(".json").unwrap())
+        .collect();
+    assert_eq!(names, expected.map(|(n, _)| n));
+    for ((name, bytes), (_, want)) in on_disk.iter().zip(expected) {
+        let got = ReleaseManifest::parse(bytes).expect_err(name);
+        assert_eq!(class(&got), want, "{name}: {got}");
+        let e: LauncherError = got.into();
+        assert_eq!(e.code, ErrorCode::MetadataInvalid, "{name}");
+    }
+}
+
+#[test]
+fn series_accepts_every_patch_and_prerelease_and_nothing_else() {
+    let v: serde_json::Value =
+        serde_json::from_slice(&fixture("loader-series/versions.json")).unwrap();
+    let mut m = ReleaseManifest::parse(&fixture("loader-series/valid/series-1.4.json")).unwrap();
+    let series: Vec<String> = serde_json::from_value(v["series"].clone()).unwrap();
+    m.compatibility.loader_series = series;
+    for s in v["accept"].as_array().unwrap() {
+        assert!(
+            m.compatibility.allows_loader(s.as_str().unwrap()),
+            "accept {s}"
+        );
+    }
+    for s in v["reject"].as_array().unwrap() {
+        assert!(
+            !m.compatibility.allows_loader(s.as_str().unwrap()),
+            "reject {s}"
+        );
+    }
+}
+
+#[test]
+fn published_exact_version_manifests_keep_their_exact_loader_versions() {
+    // pd2r-0.1.0-alpha is a real published manifest: its 1.3.1-beta pin must still hold.
+    let m =
+        ReleaseManifest::parse(&fixture("real/pd2r-0.1.0-alpha/release-manifest.json")).unwrap();
+    let c = &m.compatibility;
+    assert!(c.loader_series.is_empty());
+    assert_eq!(c.allowed_loaders(), c.loader_versions);
+    assert!(c.loader_versions.iter().all(|v| c.allows_loader(v)));
+    assert!(
+        !c.allows_loader("1.4.0-beta"),
+        "a legacy manifest never widens to a series"
+    );
+    for (name, bytes) in packs_dir("valid") {
+        if name.starts_with("feed-") {
+            continue;
+        }
+        let m = ReleaseManifest::parse(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(m.compatibility.loader_versions, ["1.3.1-beta"], "{name}");
+        assert!(
+            !m.compatibility.allows_loader("1.3.2-beta"),
+            "{name}: exact strings only"
+        );
+    }
+}

@@ -60,7 +60,9 @@ pub struct BuildHashCache {
 ///   equal it, else `build_unsupported`; with no `pe_timestamp` anywhere the build
 ///   is not checked.
 /// - Loader: [`GameHost::product_version`] of both `<root>\D2RLoader.exe` and
-///   `<root>\D2RCore.dll` is in `compatibility.loader_versions`; then, for each
+///   `<root>\D2RCore.dll` is allowed ([`crate::catalog::Compatibility::allows_loader`]:
+///   any patch or prerelease of a `loader_series`, else one of the exact
+///   `compatibility.loader_versions`); then, for each
 ///   file whose (version, file) `compatibility.loader_builds` pins, its size and
 ///   SHA-256 match one of those pins, else `loader_modified`. Unpinned files (and
 ///   every file when `loader_builds` is empty) are checked by version only.
@@ -169,11 +171,11 @@ fn loader_issue(
             None => return Ok(Some(Readiness::LoaderMissing)),
         }
     }
-    let allowed = &manifest.compatibility.loader_versions;
-    if let Some((_, found)) = versions.iter().find(|(_, v)| !allowed.contains(v)) {
+    let compat = &manifest.compatibility;
+    if let Some((_, found)) = versions.iter().find(|(_, v)| !compat.allows_loader(v)) {
         return Ok(Some(Readiness::LoaderUnsupported {
             found: found.clone(),
-            allowed: allowed.clone(),
+            allowed: compat.allowed_loaders(),
             update_fixes: false,
         }));
     }

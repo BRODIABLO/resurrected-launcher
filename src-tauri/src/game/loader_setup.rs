@@ -7,7 +7,7 @@ use crate::contract::{LoaderGuidance, Readiness, LOADER_DOWNLOAD_PAGE};
 
 /// Guidance for `readiness`, or `None` unless it is `loader_missing`,
 /// `loader_unsupported` or `loader_modified`. `manifest` is the one the readiness was assessed against
-/// (installed, else recommended); `allowed` is its `compatibility.loader_versions`,
+/// (installed, else recommended); `allowed` is its [`crate::catalog::Compatibility::allowed_loaders`],
 /// `found` the unsupported or modified file's version (`None` when missing), and `download_page`
 /// [`crate::contract::LOADER_DOWNLOAD_PAGE`].
 pub fn guidance(readiness: &Readiness, manifest: &ReleaseManifest) -> Option<LoaderGuidance> {
@@ -19,7 +19,7 @@ pub fn guidance(readiness: &Readiness, manifest: &ReleaseManifest) -> Option<Loa
     };
     Some(LoaderGuidance {
         found,
-        allowed: manifest.compatibility.loader_versions.clone(),
+        allowed: manifest.compatibility.allowed_loaders(),
         download_page: LOADER_DOWNLOAD_PAGE.to_string(),
     })
 }
