@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1
+
+Mods can accept every D2RLoader patch in a series, and install progress you can trust.
+
+### Changed
+
+- A mod can now accept every D2RLoader update in a series (for example any 1.4.x, including betas), so a new loader patch no longer needs a new mod release. Mods released before keep their exact loader requirement. (#314)
+
+### Fixed
+
+- Installs, updates and repairs no longer sit at 100% after the download. Unpacking, checking and moving files each show their own progress, and a step that can't be measured shows a moving bar instead of a stale percentage. Moving files into the game folder is also much faster. (#308)
+
 ## 0.2.0
 
 Updates and repairs download only what changed.
