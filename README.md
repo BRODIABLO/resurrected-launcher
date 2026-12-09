@@ -22,7 +22,8 @@ Fork changes:
 - Names: the product is "pd2rX" and the launcher is "pd2rX Launcher" (`productName` in `tauri.conf.json`, `UMBRELLA_DISPLAY_NAME`, `src/shell/branding.ts`, `index.html`). The diagnostics header line no longer repeats the word "launcher".
 - Links: the About page and the sidebar GitHub icon open `https://github.com/BRODIABLO/pd2rX-releases`. `news/news.json` has no items yet.
 - Not changed yet: the icons in `src-tauri/icons/` and the hero art are still upstream's, and the sidebar Discord and Ko-fi links still point at upstream's.
-- Kept as upstream: the app identifier `com.projectd2r.launcher`, the binary name `resurrected-launcher`, and all other code.
+- App identifier: `com.brodiablo.pd2rx.launcher` (`tauri.conf.json`, its tests and `docs/specs/launcher-ui.md`), so this launcher's per-user data directory is separate from an upstream install's.
+- Kept as upstream: the binary name `resurrected-launcher`, and all other code.
 
 Sync from upstream:
 

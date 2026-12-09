@@ -3,7 +3,7 @@
   "productName": "pd2rX Launcher",
   "mainBinaryName": "resurrected-launcher",
   "version": "0.2.2",
-  "identifier": "com.projectd2r.launcher",
+  "identifier": "com.brodiablo.pd2rx.launcher",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

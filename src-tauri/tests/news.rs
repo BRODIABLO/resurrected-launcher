@@ -343,7 +343,10 @@ fn product_pages_are_bundled_and_only_for_listed_products() {
     let rig = Rig::new();
     rig.invoke("open_product_page", json!({ "product_id": "pd2rx" }))
         .unwrap();
-    assert_eq!(rig.opened(), ["https://github.com/BRODIABLO/pd2rX-releases"]);
+    assert_eq!(
+        rig.opened(),
+        ["https://github.com/BRODIABLO/pd2rX-releases"]
+    );
     assert_eq!(
         product_pages(),
         [(

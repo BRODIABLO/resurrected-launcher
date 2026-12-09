@@ -450,9 +450,7 @@ fn tauri_conf_trusts_only_the_key_and_endpoint_from_86() {
     );
     assert_eq!(
         updater["endpoints"],
-        json!([
-            "https://github.com/BRODIABLO/pd2rX-releases/releases/latest/download/latest.json"
-        ])
+        json!(["https://github.com/BRODIABLO/pd2rX-releases/releases/latest/download/latest.json"])
     );
     let keys: Vec<&str> = updater
         .as_object()
