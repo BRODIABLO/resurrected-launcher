@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+Faster cold starts for Project Diablo 2: Resurrected.
+
+### Changed
+
+- The launcher reads ahead during Play to shorten cold PD2R starts. (#316)
+
 ## 0.2.1
 
 Mods can accept every D2RLoader patch in a series, and install progress you can trust.
