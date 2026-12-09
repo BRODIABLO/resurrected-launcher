@@ -46,12 +46,12 @@ describe("save compatibility prompt (issue 213)", () => {
     await screen.findByRole("tablist");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(started(api)).toHaveLength(1);
-    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2r", kind: "update" });
+    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2rx", kind: "update" });
   });
 
   it("a missing save-format signal is compatible: the inspection says no break and no prompt opens", async () => {
     const { api, user } = mount("update");
-    const insp = await api.inspectOperation({ product_id: "pd2r", kind: "update" });
+    const insp = await api.inspectOperation({ product_id: "pd2rx", kind: "update" });
     expect(insp.breaks_saves).toBe(false);
     expect(insp.save_breaking_notice).toBeNull();
     await user.click(await screen.findByRole("button", { name: /^Update$/ }));
@@ -65,7 +65,7 @@ describe("save compatibility prompt (issue 213)", () => {
     expect(started(api)).toHaveLength(0);
     await user.click(within(dialog).getByRole("checkbox", { name: /I understand/ }));
     await user.click(within(dialog).getByRole("button", { name: "Update to 0.5.0" }));
-    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2r", kind: "update", acknowledge_save_breaking: true });
+    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2rx", kind: "update", acknowledge_save_breaking: true });
   });
 
   it("an update that skips a breaking release is prompted although the target has no notice of its own", async () => {
@@ -84,7 +84,7 @@ describe("save compatibility prompt (issue 213)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(started(api)).toHaveLength(0);
-    expect((await api.getProductState("pd2r")).installed?.display_version).toBe("0.4.1");
+    expect((await api.getProductState("pd2rx")).installed?.display_version).toBe("0.4.1");
     await user.click(await screen.findByRole("button", { name: /^Update$/ }));
     expect(await screen.findByRole("dialog", { name: /can't use your current characters/ })).toBeTruthy();
     expect(started(api)).toHaveLength(0);
@@ -95,7 +95,7 @@ describe("save compatibility prompt (issue 213)", () => {
       const clean = a.scene.inspections?.clean_install;
       a.scene.inspections = { ...a.scene.inspections, clean_install: { ...clean, breaks_saves: true } };
     });
-    const consent = await screen.findByRole("dialog", { name: /Replace the PD2R files/ });
+    const consent = await screen.findByRole("dialog", { name: /Replace the pd2rX files/ });
     await user.click(await within(consent).findByRole("button", { name: "Clean install" }));
     const dialog = await screen.findByRole("dialog", { name: /This clean install can't use your current characters/ });
     expect(started(api)).toHaveLength(0);
@@ -103,7 +103,7 @@ describe("save compatibility prompt (issue 213)", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: /after doing a clean install/ }));
     await user.click(within(dialog).getByRole("button", { name: /^Clean install 0\.4\.2$/ }));
     expect(started(api)[0].args[0]).toEqual({
-      product_id: "pd2r",
+      product_id: "pd2rx",
       kind: "clean_install",
       consent_clean_install: true,
       acknowledge_save_breaking: true,
@@ -119,7 +119,7 @@ describe("save compatibility prompt (issue 213)", () => {
     expect(started(api)).toHaveLength(0);
     await user.click(within(dialog).getByRole("checkbox", { name: /after installing/ }));
     await user.click(within(dialog).getByRole("button", { name: /^Install 0\.4\.2$/ }));
-    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2r", kind: "install", acknowledge_save_breaking: true });
+    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2rx", kind: "install", acknowledge_save_breaking: true });
   });
 
   it("a tray request for a save-breaking Install runs Install with Install wording (issue 219)", async () => {
@@ -127,12 +127,12 @@ describe("save compatibility prompt (issue 213)", () => {
       a.scene.inspections = { ...a.scene.inspections, install: { ...a.scene.inspections?.install, breaks_saves: true } };
     });
     await screen.findByRole("button", { name: /^Install$/ });
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", kind: "install", product_id: "pd2r", error: null }));
+    await act(async () => api.emitTrayRequest({ action: "save_breaking", kind: "install", product_id: "pd2rx", error: null }));
     const dialog = await screen.findByRole("dialog", { name: /This install can't use your current characters/ });
     expect(started(api)).toHaveLength(0);
     await user.click(within(dialog).getByRole("checkbox", { name: /after installing/ }));
     await user.click(within(dialog).getByRole("button", { name: /^Install 0\.4\.2$/ }));
-    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2r", kind: "install", acknowledge_save_breaking: true });
+    expect(started(api)[0].args[0]).toEqual({ product_id: "pd2rx", kind: "install", acknowledge_save_breaking: true });
   });
 
   it("a tray save-breaking request without a kind still runs Update", async () => {
@@ -141,7 +141,7 @@ describe("save compatibility prompt (issue 213)", () => {
     });
     await screen.findByRole("button", { name: /^Update$/ });
     expect(screen.queryByRole("dialog")).toBeNull();
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2r", error: null }));
+    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2rx", error: null }));
     expect(await screen.findByRole("dialog", { name: /This update can't use your current characters/ })).toBeTruthy();
   });
 
@@ -167,6 +167,6 @@ describe("save compatibility prompt (issue 213)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     const calls = seen as { acknowledge_save_breaking?: boolean }[];
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toEqual({ product_id: "pd2r", kind: "update", acknowledge_save_breaking: true });
+    expect(calls[1]).toEqual({ product_id: "pd2rx", kind: "update", acknowledge_save_breaking: true });
   });
 });

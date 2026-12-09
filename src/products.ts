@@ -29,16 +29,16 @@ export interface Product {
 /** In the spec's sidebar order. */
 export const PRODUCTS: readonly Product[] = [
   {
-    id: "pd2r",
+    id: "pd2rx",
     hero: "pd2r",
-    name: "Project Diablo 2: Resurrected",
-    short: "PD2R",
+    name: "pd2rX",
+    short: "pd2rX",
     wordmark: { above: "Project" },
     ribbon: "Playable alpha",
     title: ["The game you know.", "A world reborn."],
-    description: "The Project Diablo 2 experience, rebuilt on Diablo II: Resurrected.",
+    description: "A maintained Project Diablo 2 experience on Diablo II: Resurrected.",
     hasRelease: true,
-    aboutPage: "pd2r" in PRODUCT_PAGES,
+    aboutPage: "pd2rx" in PRODUCT_PAGES,
   },
   {
     id: "project-09",
@@ -54,7 +54,7 @@ export const PRODUCTS: readonly Product[] = [
   },
 ];
 
-export const DEFAULT_PRODUCT_ID = "pd2r";
+export const DEFAULT_PRODUCT_ID = "pd2rx";
 
 export function productById(id: string): Product | undefined {
   return PRODUCTS.find((p) => p.id === id);

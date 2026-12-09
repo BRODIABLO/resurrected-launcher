@@ -48,7 +48,7 @@ function mount() {
   render(
     <ApiContext.Provider value={api}>
       <ToastProvider>
-        <Shell product="pd2r" />
+        <Shell product="pd2rx" />
       </ToastProvider>
     </ApiContext.Provider>,
   );

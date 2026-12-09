@@ -47,7 +47,7 @@ const INSTALLING_MARKER: &str = "installing.json";
 
 /// What's new opens this page plus a version. Fixed here; the frontend sends nothing.
 pub const RELEASE_PAGE: &str =
-    "https://github.com/synpoox/resurrected-launcher/releases/tag/launcher-v";
+    "https://github.com/BRODIABLO/pd2rX-releases/releases/tag/launcher-v";
 
 /// Where the launcher's own update is. Mirrors `SelfUpdateStatus` in `src/selfupdate/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -125,7 +125,7 @@ describe("Game", () => {
     expect(api.calls.find((c) => c.name === "selectGameLocation")?.args).toEqual([1]);
     const notice = await screen.findByText(/Nothing was moved, copied or deleted/);
     expect(notice.textContent).toContain("D:\\Games\\Diablo II Resurrected");
-    expect(notice.textContent).toContain("PD2R alpha 0.4.2 was found there and is ready to play.");
+    expect(notice.textContent).toContain("pd2rX alpha 0.4.2 was found there and is ready to play.");
     expect(names(api)).not.toContain("startOperation");
     expect(document.activeElement).toBe(change);
   });
@@ -160,8 +160,8 @@ describe("Game", () => {
     });
     await browse(user);
     await waitFor(() => expect(within(panel()).queryByText(/wasn't found on this PC/)).toBeNull());
-    await user.click(screen.getByRole("button", { name: "Project Diablo 2: Resurrected" }));
-    expect(screen.getByRole("main", { name: "Project Diablo 2: Resurrected" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "pd2rX" }));
+    expect(screen.getByRole("main", { name: "pd2rX" })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/wasn't found on this PC/)).toBeNull());
   });
 
@@ -230,11 +230,11 @@ describe("Launcher", () => {
 });
 
 describe("Folders and plugins", () => {
-  it("opens each PD2R folder and the global plugins folder through openFolder", async () => {
+  it("opens each pd2rX folder and the global plugins folder through openFolder", async () => {
     const { api, user } = await openSettings("ready");
     await user.click(tab("Folders and plugins"));
-    const pd2r = within(panel()).getByRole("region", { name: "PD2R" });
-    expect(within(pd2r).getByText("Loads only with PD2R.", { exact: false })).toBeTruthy();
+    const pd2r = within(panel()).getByRole("region", { name: "pd2rX" });
+    expect(within(pd2r).getByText("Loads only with pd2rX.", { exact: false })).toBeTruthy();
     expect(within(pd2r).getByText("core-*")).toBeTruthy();
     const buttons = within(pd2r).getAllByRole("button");
     for (const b of buttons) await user.click(b);
@@ -242,9 +242,9 @@ describe("Folders and plugins", () => {
     expect(within(all).getByText("Loads for every product.")).toBeTruthy();
     await user.click(within(all).getByRole("button", { name: "Open plugins folder" }));
     expect(api.calls.filter((c) => c.name === "openFolder").map((c) => c.args)).toEqual([
-      ["pd2r", "saves"],
-      ["pd2r", "settings"],
-      ["pd2r", "product_plugins"],
+      ["pd2rx", "saves"],
+      ["pd2rx", "settings"],
+      ["pd2rx", "product_plugins"],
       [null, "global_plugins"],
     ]);
     expect(within(panel()).getByText(/doesn't list, enable or disable plugins/)).toBeTruthy();
@@ -268,9 +268,9 @@ describe("Folders and plugins", () => {
       a.openFolder = () => Promise.resolve(false);
     });
     await user.click(tab("Folders and plugins"));
-    const pd2r = within(panel()).getByRole("region", { name: "PD2R" });
+    const pd2r = within(panel()).getByRole("region", { name: "pd2rX" });
     await user.click(within(pd2r).getByRole("button", { name: "Open plugins folder" }));
-    expect(await screen.findByText("Opened the PD2R plugins folder in File Explorer.")).toBeTruthy();
+    expect(await screen.findByText("Opened the pd2rX plugins folder in File Explorer.")).toBeTruthy();
     expect(screen.queryByText(/created it/)).toBeNull();
   });
 
@@ -279,20 +279,20 @@ describe("Folders and plugins", () => {
       a.openFolder = reject("access_denied");
     });
     await user.click(tab("Folders and plugins"));
-    const pd2r = within(panel()).getByRole("region", { name: "PD2R" });
+    const pd2r = within(panel()).getByRole("region", { name: "pd2rX" });
     await user.click(within(pd2r).getByRole("button", { name: "Open plugins folder" }));
     const alert = await screen.findByRole("alert");
     expect(alert.closest(".toast")?.classList.contains("error")).toBe(true);
-    expect(alert.textContent).toMatch(/Couldn't open the PD2R plugins folder: access was denied/);
+    expect(alert.textContent).toMatch(/Couldn't open the pd2rX plugins folder: access was denied/);
     expect(alert.textContent).not.toMatch(/admin/i);
   });
 
   it("has no buttons for products that aren't installed", async () => {
     const { user } = await openSettings("install");
     await user.click(tab("Folders and plugins"));
-    expect(within(panel()).queryByRole("region", { name: "PD2R" })).toBeNull();
+    expect(within(panel()).queryByRole("region", { name: "pd2rX" })).toBeNull();
     expect(within(panel()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open plugins folder"]);
-    expect(within(panel()).getByText(/PD2R and 09 aren't installed/)).toBeTruthy();
+    expect(within(panel()).getByText(/pd2rX and 09 aren't installed/)).toBeTruthy();
   });
 });
 
@@ -310,7 +310,7 @@ describe("Troubleshooting", () => {
   it("reviews the full report, re-previews with the log, and saves with Show in folder", async () => {
     const { api, user } = await openSettings("ready");
     await user.click(tab("Troubleshooting"));
-    expect(within(panel()).getByText(/Repair is in PD2R's ⋯ Manage menu/)).toBeTruthy();
+    expect(within(panel()).getByText(/Repair is in pd2rX's ⋯ Manage menu/)).toBeTruthy();
     const exportButton = within(panel()).getByRole("button", { name: "Export diagnostics…" });
     await user.click(exportButton);
     const dialog = await screen.findByRole("dialog", { name: "Review diagnostics before saving" });

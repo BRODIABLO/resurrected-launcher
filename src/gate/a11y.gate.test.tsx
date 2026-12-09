@@ -72,7 +72,7 @@ describe("axe-core: every Settings panel", () => {
     await user.click(screen.getByRole("button", { name: /^Settings/ }));
     await user.click(screen.getByRole("tab", { name: panel }));
     expect(screen.getByRole("tabpanel")).toBeTruthy();
-    await screen.findByText(/build 3\.3\.0|Start with Windows|PD2R plugins|Export diagnostics…/);
+    await screen.findByText(/build 3\.3\.0|Start with Windows|pd2rX plugins|Export diagnostics…/);
     expect(await violations()).toEqual([]);
   });
 
@@ -110,7 +110,7 @@ describe("axe-core: every self-update phase (flag on)", () => {
 
   it("held restart (ready while downloading): toast and Settings → Launcher", async () => {
     const { user } = mount("downloading", { selfUpdate: "ready" });
-    await screen.findByText(/Restarts after PD2R finishes downloading/);
+    await screen.findByText(/Restarts after pd2rX finishes downloading/);
     expect(await violations()).toEqual([]);
     await user.click(screen.getByRole("button", { name: /^Settings/ }));
     await user.click(screen.getByRole("tab", { name: "Launcher" }));

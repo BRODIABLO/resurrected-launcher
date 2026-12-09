@@ -852,7 +852,7 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
                   <li>Quit Diablo II: Resurrected if it's open.</li>
                   <li>
                     {r.status === "build_unsupported"
-                      ? "Check for a launcher or PD2R update, or restore the supported D2R build."
+                      ? "Check for a launcher or pd2rX update, or restore the supported D2R build."
                       : `Choose Check again. If it keeps failing, close any File Explorer windows open in the ${product.short} folder, or use Export diagnostics.`}
                   </li>
                   <li>Choose Check again.</li>

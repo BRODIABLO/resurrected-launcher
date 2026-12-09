@@ -173,7 +173,7 @@ describe("toasts", () => {
     await user.click(settingsItem());
     expect(screen.queryByRole("img", { name: "launcher update" })).toBeNull();
     // Leaving Settings doesn't bring it back.
-    await user.click(screen.getByRole("button", { name: /Project Diablo 2/ }));
+    await user.click(screen.getByRole("button", { name: /pd2rX/ }));
     expect(screen.queryByRole("img", { name: "launcher update" })).toBeNull();
   });
 
@@ -193,7 +193,7 @@ describe("toasts", () => {
     mount("ready", "running");
     const text = await within(notifications()).findByText(/Launcher 1.3.0 is ready/);
     expect(text.textContent).toBe(
-      "Launcher 1.3.0 is ready. Restarts after you quit PD2R. Quitting the launcher while PD2R runs doesn't install it; it stays ready for later.",
+      "Launcher 1.3.0 is ready. Restarts after you quit pd2rX. Quitting the launcher while pd2rX runs doesn't install it; it stays ready for later.",
     );
     const restart = within(notifications()).getByRole("button", { name: "Restart to update" }) as HTMLButtonElement;
     expect(restart.getAttribute("aria-disabled")).toBe("true");
@@ -201,8 +201,8 @@ describe("toasts", () => {
     cleanup();
     su?.dispose();
     mount("ready", "downloading");
-    expect((await within(notifications()).findByText(/Restarts after PD2R finishes downloading/)).textContent).toBe(
-      "Launcher 1.3.0 is ready. Restarts after PD2R finishes downloading. After that, it also installs when you Quit.",
+    expect((await within(notifications()).findByText(/Restarts after pd2rX finishes downloading/)).textContent).toBe(
+      "Launcher 1.3.0 is ready. Restarts after pd2rX finishes downloading. After that, it also installs when you Quit.",
     );
   });
 
@@ -212,7 +212,7 @@ describe("toasts", () => {
       const subscribe = a.onStateChanged.bind(a);
       a.onStateChanged = (h) => (changed.push(h), subscribe(h));
     });
-    await within(notifications()).findByText(/Restarts after you quit PD2R/);
+    await within(notifications()).findByText(/Restarts after you quit pd2rX/);
     const quit = sceneByKey("ready")!.state;
     api!.getProductState = () => Promise.resolve(structuredClone(quit));
     act(() => changed.forEach((h) => h()));
@@ -225,21 +225,21 @@ describe("toasts", () => {
 
   it("held text names what the product is busy with", () => {
     const busy = (operation: "install" | "update" | "repair" | "uninstall" | "adopt" | "clean_install") =>
-      holdText({ reason: "product_busy", product_id: "pd2r", operation });
-    expect(holdText({ reason: "product_running", product_id: "pd2r" })).toBe("Restarts after you quit PD2R");
-    expect(busy("install")).toBe("Restarts after PD2R finishes downloading");
-    expect(busy("update")).toBe("Restarts after PD2R finishes downloading");
-    expect(busy("repair")).toBe("Restarts after PD2R finishes repairing");
-    expect(busy("uninstall")).toBe("Restarts after PD2R finishes uninstalling");
-    expect(busy("adopt")).toBe("Restarts after PD2R finishes setting up");
+      holdText({ reason: "product_busy", product_id: "pd2rx", operation });
+    expect(holdText({ reason: "product_running", product_id: "pd2rx" })).toBe("Restarts after you quit pd2rX");
+    expect(busy("install")).toBe("Restarts after pd2rX finishes downloading");
+    expect(busy("update")).toBe("Restarts after pd2rX finishes downloading");
+    expect(busy("repair")).toBe("Restarts after pd2rX finishes repairing");
+    expect(busy("uninstall")).toBe("Restarts after pd2rX finishes uninstalling");
+    expect(busy("adopt")).toBe("Restarts after pd2rX finishes setting up");
   });
 
   it("restartHold: a running game first, then any operation in progress, else none", () => {
     const map = (...keys: string[]): ProductMap =>
       Object.fromEntries(keys.map((k) => { const st = sceneByKey(k)!.state; return [st.product_id, { state: st, error: null, samples: [], backups: [] }]; }));
     expect(restartHold(map("ready"))).toBeNull();
-    expect(restartHold(map("running"))).toEqual({ reason: "product_running", product_id: "pd2r" });
-    expect(restartHold(map("downloading"))).toEqual({ reason: "product_busy", product_id: "pd2r", operation: "install" });
+    expect(restartHold(map("running"))).toEqual({ reason: "product_running", product_id: "pd2rx" });
+    expect(restartHold(map("downloading"))).toEqual({ reason: "product_busy", product_id: "pd2rx", operation: "install" });
     expect(restartHold({})).toBeNull();
   });
 
@@ -554,7 +554,7 @@ describe("Settings → Launcher", () => {
     const restart = (await within(panel).findByRole("button", { name: "Restart to update" })) as HTMLButtonElement;
     expect(restart.getAttribute("aria-disabled")).toBe("true");
     const why = document.getElementById(restart.getAttribute("aria-describedby")!);
-    expect(why?.textContent).toBe("Restarts after PD2R finishes downloading");
+    expect(why?.textContent).toBe("Restarts after pd2rX finishes downloading");
   });
 
   it("failures offer Try again", async () => {

@@ -164,7 +164,7 @@ describe("refreshCatalogWithin", () => {
     let fire = () => undefined as void;
     a.onStateChanged = (h) => ((fire = h), unrelated(h));
     let done = false;
-    void refreshCatalogWithin(a, "pd2r", 60_000).then(() => (done = true));
+    void refreshCatalogWithin(a, "pd2rx", 60_000).then(() => (done = true));
     await waitFor(() => expect(count(a, "refreshCatalog")).toBe(1));
     fire(); // an unrelated event while the backend still says refreshing
     await new Promise((r) => setTimeout(r, 20));
@@ -180,7 +180,7 @@ describe("refreshCatalogWithin", () => {
       const a = createFixtureApi("ready");
       a.refreshCatalog = () => new Promise(() => undefined);
       let done = false;
-      void refreshCatalogWithin(a, "pd2r", 4000).then(() => (done = true));
+      void refreshCatalogWithin(a, "pd2rx", 4000).then(() => (done = true));
       await vi.advanceTimersByTimeAsync(3999);
       expect(done).toBe(false);
       await vi.advanceTimersByTimeAsync(2);

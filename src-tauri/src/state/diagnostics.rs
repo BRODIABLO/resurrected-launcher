@@ -345,7 +345,7 @@ impl StateStore {
     ) -> DiagnosticsReport {
         // Writing to a String cannot fail.
         let mut t = String::new();
-        let _ = writeln!(t, "{UMBRELLA_DISPLAY_NAME} launcher diagnostics");
+        let _ = writeln!(t, "{UMBRELLA_DISPLAY_NAME} diagnostics");
         let _ = writeln!(t, "Made on this PC. Nothing has been sent.\n");
         let _ = writeln!(t, "Launcher version: {}", ctx.app_version);
         let _ = writeln!(t, "Contract version: {CONTRACT_VERSION}");
@@ -651,7 +651,7 @@ mod tests {
             text.contains("Start with Windows: on"),
             "from the Run value"
         );
-        assert!(text.starts_with("Project Resurrected launcher diagnostics"));
+        assert!(text.starts_with("pd2rX Launcher diagnostics"));
         assert!(!text.to_lowercase().contains("micah"));
         assert!(!text.contains("s3cret"));
         assert!(!text.contains("PD2Resurrect"));

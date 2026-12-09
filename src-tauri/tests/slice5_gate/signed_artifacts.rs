@@ -81,7 +81,7 @@ fn verify_artifact(dir: &Path, pk: &minisign::PublicKey) -> (String, bool) {
     let url = entry["url"].as_str().unwrap();
     let gate = url.starts_with("http://127.0.0.1:8789/");
     let release = format!(
-        "https://github.com/synpoox/resurrected-launcher/releases/download/launcher-v{version}/"
+        "https://github.com/BRODIABLO/pd2rX-releases/releases/download/launcher-v{version}/"
     );
     assert!(gate || url.starts_with(&release), "{url}");
     assert!(url.ends_with(&format!("/{name}")), "{url}");

@@ -2,7 +2,7 @@
 //!
 //! Shown as a Windows toast under the launcher's own AppUserModelID, registered
 //! per user under `HKCU\Software\Classes\AppUserModelId\<identifier>` so the toast
-//! reads "Project Resurrected" wherever the exe runs from.
+//! reads "pd2rX Launcher" wherever the exe runs from.
 //!
 //! Why (#104): tauri-plugin-notification, used before, sent the toast under the
 //! bare identifier unless the exe sat in `target\debug` or `target\release`. Windows

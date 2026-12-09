@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Project Resurrected",
+  "productName": "pd2rX Launcher",
   "mainBinaryName": "resurrected-launcher",
   "version": "0.2.2",
   "identifier": "com.projectd2r.launcher",
@@ -29,8 +29,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENENDdDN0NBNEY0MDc0RDMKUldUVGRFQlB5c2RIemN1WTd1UFJ5ZFhTQ1RSZ3ZJRWJ6R24wOXpEZWo3emtIcnR4WGxiOGQxYmUK",
-      "endpoints": ["https://github.com/synpoox/resurrected-launcher/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFCMjIwNjgzMjREMDlFMzMKUldRem50QWtnd1lpcS9TTDNHdEI5TThtVVV0WWRrZU5lVnpNcVl3QXJYZGpGL0dndjdOc081YW8K",
+      "endpoints": ["https://github.com/BRODIABLO/pd2rX-releases/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
   }

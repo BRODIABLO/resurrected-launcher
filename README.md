@@ -7,8 +7,33 @@ Resurrected Launcher installs, updates and starts Diablo II: Resurrected mods. I
 
 ## Products
 
-- **Project Diablo 2: Resurrected**: alpha, available now.
+- **pd2rX**: the maintained Project Diablo 2: Resurrected build, available now.
 - **Diablo II: Resurrected 09**: coming soon.
+
+## pd2rX fork
+
+This repository is a fork of [synpoox/resurrected-launcher](https://github.com/synpoox/resurrected-launcher) (MIT) that installs, updates and starts pd2rX instead of PD2R. The fork changes values and identifiers only, so it stays syncable with upstream. Releases, the feed and the launcher's update files live in the public releases-only repository [BRODIABLO/pd2rX-releases](https://github.com/BRODIABLO/pd2rX-releases).
+
+Fork changes:
+
+- Release feed: `DEFAULT_FEED_URL` in `src-tauri/src/catalog/sync.rs` and `DEFAULT_NEWS_URL` in `src-tauri/src/app/news.rs` point at the `catalog` release of `BRODIABLO/pd2rX-releases`.
+- Launcher self-update: `plugins.updater.pubkey` and `plugins.updater.endpoints` in `src-tauri/tauri.conf.json` are the fork's own minisign public key and `https://github.com/BRODIABLO/pd2rX-releases/releases/latest/download/latest.json`. The private key stays outside every repository. `RELEASE_PAGE` in `src-tauri/src/app/selfupdate.rs` and the signed-artifact URL check in `src-tauri/tests/slice5_gate/signed_artifacts.rs` follow it.
+- Product id `pd2r` becomes `pd2rx`: `src/products.ts`, `src/product-pages.json`, the product named in `src-tauri/src/app/game.rs`, and the frontend fixtures and tests. The hero art key stays `pd2r`.
+- Names: the product is "pd2rX" and the launcher is "pd2rX Launcher" (`productName` in `tauri.conf.json`, `UMBRELLA_DISPLAY_NAME`, `src/shell/branding.ts`, `index.html`). The diagnostics header line no longer repeats the word "launcher".
+- Links: the About page and the sidebar GitHub icon open `https://github.com/BRODIABLO/pd2rX-releases`. `news/news.json` has no items yet.
+- Not changed yet: the icons in `src-tauri/icons/` and the hero art are still upstream's, and the sidebar Discord and Ko-fi links still point at upstream's.
+- Kept as upstream: the app identifier `com.projectd2r.launcher`, the binary name `resurrected-launcher`, and all other code.
+
+Sync from upstream:
+
+```sh
+git remote add upstream https://github.com/synpoox/resurrected-launcher.git   # once
+git fetch upstream
+git switch -c sync/upstream-<date> origin/main
+git merge upstream/main
+```
+
+Resolve conflicts by keeping the fork values listed above, then run the checks in [CONTRIBUTING](CONTRIBUTING.md#tests-and-lint). Never push to `upstream`.
 
 ## Features
 
@@ -21,7 +46,7 @@ Resurrected Launcher installs, updates and starts Diablo II: Resurrected mods. I
 
 ## Download
 
-Download `Project-Resurrected_<version>_x64-setup.exe` from the [Releases page](https://github.com/synpoox/resurrected-launcher/releases/latest) and run it.
+Download `pd2rX-Launcher_<version>_x64-setup.exe` from the [Releases page](https://github.com/BRODIABLO/pd2rX-releases/releases/latest) and run it.
 
 - The installer installs for your user only. It needs no administrator rights.
 - The installer needs an internet connection only if Microsoft WebView2 is missing from your PC.

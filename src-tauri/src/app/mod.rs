@@ -160,7 +160,7 @@ mod tests {
         let body = invoke_with(invoke_handler(), "ping").unwrap();
         let reply: Versioned<PingResponse> = body.deserialize().unwrap();
         assert_eq!(reply.contract_version, CONTRACT_VERSION);
-        assert_eq!(reply.data.display_name, "Project Resurrected");
+        assert_eq!(reply.data.display_name, "pd2rX Launcher");
         assert_eq!(reply.data.app_version, env!("CARGO_PKG_VERSION"));
     }
 

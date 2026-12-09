@@ -84,7 +84,7 @@ const r = (version: string, daysAgo: number, notes: string | null): ReleaseNotes
 });
 
 const installed = (version: string) => ({
-  product_id: "pd2r",
+  product_id: "pd2rx",
   release_id: `pd2r-${version}-alpha`,
   display_version: version,
   manifest_sha256: "0".repeat(64),
@@ -103,7 +103,7 @@ const LOCATION: GameLocation = {
   path: "C:\\Program Files (x86)\\Diablo II Resurrected",
   build: "3.3.0",
   store: "battle_net",
-  installed_products: ["pd2r"],
+  installed_products: ["pd2rx"],
 };
 
 const LOCATIONS: GameLocation[] = [
@@ -112,7 +112,7 @@ const LOCATIONS: GameLocation[] = [
 ];
 
 const NEWS: Record<string, NewsState> = {
-  pd2r: {
+  pd2rx: {
     status: "ok",
     items: [
       {
@@ -134,13 +134,13 @@ const NEWS: Record<string, NewsState> = {
 };
 
 const OFFLINE_NEWS: Record<string, NewsState> = {
-  pd2r: { status: "offline" },
+  pd2rx: { status: "offline" },
   "project-09": { status: "offline" },
 };
 
 function base(overrides: Partial<ProductState> = {}): ProductState {
   return {
-    product_id: "pd2r",
+    product_id: "pd2rx",
     installed: installed("0.4.2"),
     recommended: summary("0.4.2"),
     running: null,
@@ -161,7 +161,7 @@ const progress = (
   bytes: [number, number] | null,
   files: [number, number] | null = null,
 ): ProgressEvent => ({
-  product_id: "pd2r",
+  product_id: "pd2rx",
   kind,
   phase,
   boundary: null,
@@ -252,7 +252,7 @@ export const SCENES: readonly Scene[] = [
             type: "setting",
             file: "d2rloader/config/d2rloader.toml",
             key: "d2rcore.save_format.mode",
-            required: "pd2r",
+            required: "pd2rx",
             found: "vanilla",
           },
         ],
