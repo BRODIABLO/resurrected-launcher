@@ -93,6 +93,12 @@ pub(crate) fn https_host(field: &str, url: String) -> Result<(String, String), C
     let not_https = || CatalogError::NotHttps {
         field: field.to_owned(),
     };
+    #[cfg(debug_assertions)]
+    if let Some(rest) = debug_local_rest(&url) {
+        // Same path, whitespace and dot-segment rules, through a stand-in public host.
+        https_host(field, format!("https://example.org{rest}"))?;
+        return Ok((url, "127.0.0.1".to_owned()));
+    }
     let rest = url.strip_prefix("https://").ok_or_else(not_https)?;
     let (host, path) = rest
         .find(['/', '?', '#'])
@@ -121,6 +127,45 @@ pub(crate) fn https_host(field: &str, url: String) -> Result<(String, String), C
         });
     }
     Ok((url, host))
+}
+
+/// Debug builds only. The origin `http://127.0.0.1:<port>` of the `PD2RX_FEED_URL`
+/// environment variable, when it is set to a URL on exactly that origin: the only
+/// plain-HTTP, local address the feed, manifest and archive checks and the
+/// downloader accept, for a live check against a local server.
+#[cfg(debug_assertions)]
+pub(crate) fn debug_feed_origin() -> Option<String> {
+    debug_origin_of(&std::env::var("PD2RX_FEED_URL").ok()?)
+}
+
+#[cfg(debug_assertions)]
+fn debug_origin_of(value: &str) -> Option<String> {
+    let rest = value.strip_prefix("http://127.0.0.1:")?;
+    let (port, _) = rest.split_once('/')?;
+    let valid = !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|p| p != 0);
+    valid.then(|| format!("http://127.0.0.1:{port}"))
+}
+
+/// Debug builds only: for a URL on [`debug_feed_origin`], what follows the origin
+/// (it starts with `/`).
+#[cfg(debug_assertions)]
+fn debug_local_rest(url: &str) -> Option<&str> {
+    debug_rest_after(&debug_feed_origin()?, url)
+}
+
+#[cfg(debug_assertions)]
+fn debug_rest_after<'a>(origin: &str, url: &'a str) -> Option<&'a str> {
+    let rest = url.strip_prefix(origin)?;
+    rest.starts_with('/').then_some(rest)
+}
+
+/// Debug builds only: whether `url` is on [`debug_feed_origin`].
+#[cfg(debug_assertions)]
+pub(crate) fn is_debug_local(url: &str) -> bool {
+    debug_local_rest(url).is_some()
 }
 
 pub(super) fn path(field: &str, p: String) -> Result<RelativePath, CatalogError> {
@@ -258,6 +303,41 @@ pub(super) fn each<R, T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn debug_feed_origin_is_one_local_http_port_only() {
+        let origin = |v: &str| debug_origin_of(v);
+        assert_eq!(
+            origin("http://127.0.0.1:8123/feed.json").as_deref(),
+            Some("http://127.0.0.1:8123")
+        );
+        for bad in [
+            "http://localhost:8123/feed.json",
+            "http://127.0.0.1/feed.json",
+            "http://127.0.0.1:0/feed.json",
+            "http://127.0.0.1:99999/feed.json",
+            "http://127.0.0.1:81a/feed.json",
+            "http://127.0.0.1:8123",
+            "http://127.0.0.1:8123@evil.example/x",
+            "http://10.0.0.1:8123/feed.json",
+            "https://127.0.0.1:8123/feed.json",
+            "file:///C:/feed.json",
+        ] {
+            assert_eq!(origin(bad), None, "{bad}");
+        }
+        let o = "http://127.0.0.1:8123";
+        assert!(debug_rest_after(o, "http://127.0.0.1:8123/a/pack.7z").is_some());
+        for other in [
+            "http://127.0.0.1:8124/a",
+            "http://127.0.0.1:81234/a",
+            "http://127.0.0.1:8123@evil.example/a",
+            "http://localhost:8123/a",
+            "file:///C:/a",
+        ] {
+            assert!(debug_rest_after(o, other).is_none(), "{other}");
+        }
+    }
 
     #[test]
     fn https_rejects_other_schemes_userinfo_and_empty_hosts() {

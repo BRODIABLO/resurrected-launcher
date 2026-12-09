@@ -91,23 +91,21 @@ describe("shell", () => {
     await loaded();
     await screen.findByText(/TCP\/IP co-op testing weekend/);
     const order: string[] = [];
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < 11; i++) {
       await user.tab();
       order.push(focused().getAttribute("aria-label") ?? focused().textContent!.replace(/\s+/g, " ").trim());
     }
-    expect(order.slice(0, 10)).toEqual([
+    expect(order.slice(0, 8)).toEqual([
       "Minimise",
       "Close",
       "pd2rX",
       "Settings",
       "GitHub",
-      "Discord",
-      "Ko-fi",
       "Overview",
       "Play",
       "Manage pd2rX",
     ]);
-    expect(order.slice(10).every((t) => /ago/.test(t))).toBe(true);
+    expect(order.slice(8).every((t) => /ago/.test(t))).toBe(true);
   });
 
   it("arrow keys move within the sidebar list; Enter activates", async () => {
@@ -120,11 +118,11 @@ describe("shell", () => {
     expect(focused().getAttribute("aria-current")).toBe("page");
   });
 
-  it("sidebar social links sit below Settings and open by id", async () => {
+  it("sidebar social link sits below Settings and open by id", async () => {
     const { api, user } = mount("ready");
     await loaded();
     const settings = screen.getByRole("button", { name: "Settings" });
-    for (const [label, id] of [["GitHub", "github"], ["Discord", "discord"], ["Ko-fi", "kofi"]]) {
+    for (const [label, id] of [["GitHub", "github"]]) {
       const link = screen.getByRole("button", { name: label });
       expect(link.getAttribute("title")).toBe(label);
       expect(link.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();

@@ -472,6 +472,12 @@ impl Launcher {
             host,
             game,
             desktop,
+            // Debug builds only: the local feed named by `PD2RX_FEED_URL`.
+            #[cfg(debug_assertions)]
+            feed_url: crate::catalog::debug_feed_origin()
+                .and_then(|_| std::env::var("PD2RX_FEED_URL").ok())
+                .unwrap_or_else(|| DEFAULT_FEED_URL.to_owned()),
+            #[cfg(not(debug_assertions))]
             feed_url: DEFAULT_FEED_URL.to_owned(),
             news_url: super::news::DEFAULT_NEWS_URL.to_owned(),
             news: Mutex::default(),
