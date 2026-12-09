@@ -22,7 +22,7 @@ use crate::contract::{
 };
 use crate::game::process::{wait_until_exited, wait_until_exited_after_handoff};
 use crate::game::readiness::{self, Facts};
-use crate::game::{detect, launch, loader_setup};
+use crate::game::{detect, launch, loader_setup, read_ahead};
 use crate::install::journal::refuse_pending_journal;
 use crate::install::plan::product_root;
 use crate::state::{InstalledRelease, Preferences};
@@ -536,23 +536,28 @@ impl Launcher {
             return Err(refused(ErrorCode::ProductNotInstalled));
         }
         // Playable readiness implies both; Internal only guards that invariant.
-        let (Some(location), Some(installed)) = (&a.location, &a.installed) else {
+        let (Some(location), Some(installed)) = (a.location, a.installed) else {
             return Err(refused(ErrorCode::Internal));
         };
-        let game = launch::play(location, &installed.manifest, &a.readiness, &*self.game).map_err(
-            |e| match e.code {
+        let game = launch::play(&location, &installed.manifest, &a.readiness, &*self.game)
+            .map_err(|e| match e.code {
                 // play's only Internal is a process-listing failure: fail closed.
                 ErrorCode::Internal => LauncherError::new(ErrorCode::GameRunning, e.message),
                 _ => e,
-            },
-        )?;
+            })?;
         // Opened at once, so the exit code is still readable after the exit.
-        let tracked = Tracked {
+        let mut tracked = Tracked {
             product: product.clone(),
             started: Instant::now(),
             process: ProcessHandle::open(game.pid),
+            read_ahead: None,
         };
         locked(&self.startup)?.remove(product);
+        let launcher = Arc::clone(self);
+        tracked.read_ahead =
+            read_ahead::start(location.path.clone(), installed.manifest, move |line| {
+                launcher.log(&line);
+            });
         // Still under the operation lock, so the game watcher never sees this
         // game without its exit watch and announces it again.
         self.watch_exit(app, location.path.clone(), Some(tracked));
@@ -573,6 +578,7 @@ impl Launcher {
         std::thread::spawn(move || {
             // An enumeration failure ends the watch; the UI then reads the state.
             let mut images = Vec::new();
+            let mut tracked = tracked;
             let exited = match &tracked {
                 // The loader exits 0 once it has started the game (#200); only a
                 // loader that crashed (non-zero) ends the watch without a hand-off.
@@ -610,6 +616,10 @@ impl Launcher {
                 }
             }
             .ok();
+            if let Some(t) = &mut tracked {
+                // Stop the optional reads before advertising the game as exited.
+                drop(t.read_ahead.take());
+            }
             launcher.exit_watches.fetch_sub(1, Ordering::SeqCst);
             // The window runs to the moment the root went empty, not to the end of
             // the grace that confirmed it.
@@ -780,6 +790,7 @@ pub(super) struct Tracked {
     product: ProductId,
     started: Instant,
     process: Option<ProcessHandle>,
+    read_ahead: Option<read_ahead::ReadAhead>,
 }
 
 /// `get_product_state`: installed and recommended releases, the running operation,

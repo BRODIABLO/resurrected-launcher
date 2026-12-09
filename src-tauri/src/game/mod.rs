@@ -25,6 +25,7 @@ pub mod detect;
 pub mod launch;
 pub mod loader_setup;
 pub mod process;
+pub(crate) mod read_ahead;
 pub mod readiness;
 mod winapi;
 
