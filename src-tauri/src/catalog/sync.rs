@@ -19,7 +19,7 @@ use crate::state::StateStore;
 /// `catalog` release, replaced in place on each publication. GitHub redirects the
 /// download to its object storage (#62, #119).
 pub const DEFAULT_FEED_URL: &str =
-    "https://github.com/synpoox/resurrected-launcher/releases/download/catalog/feed.json";
+    "https://github.com/BRODIABLO/pd2rX-releases/releases/download/catalog/feed.json";
 
 /// Cache identity of the feed.
 pub const FEED_IDENTITY: &str = "feed";

@@ -43,8 +43,8 @@ describe("live adapter", () => {
   it("unwraps Versioned replies and subscribes to the native events", async () => {
     const live = createLiveApi();
     invoke.mockResolvedValue(reply("rolled_back"));
-    expect(await live.recoverProduct("pd2r")).toBe("rolled_back");
-    expect(invoke).toHaveBeenCalledWith("recover_product", { product_id: "pd2r" });
+    expect(await live.recoverProduct("pd2rx")).toBe("rolled_back");
+    expect(invoke).toHaveBeenCalledWith("recover_product", { product_id: "pd2rx" });
     listen.mockResolvedValue(() => {});
     await live.onStateChanged(() => {});
     await live.onProgress(() => {});
@@ -61,16 +61,16 @@ describe("live adapter", () => {
   it("passes news commands through with product ids and indexes only", async () => {
     const live = createLiveApi();
     invoke.mockResolvedValueOnce(reply({ status: "offline" }));
-    expect(await live.getNews("pd2r")).toEqual({ status: "offline" });
+    expect(await live.getNews("pd2rx")).toEqual({ status: "offline" });
     invoke.mockResolvedValue(undefined);
-    await live.openNewsLink("pd2r", 2);
-    await live.openProductPage("pd2r");
+    await live.openNewsLink("pd2rx", 2);
+    await live.openProductPage("pd2rx");
     await live.openCommunityPage();
     await live.openSocialLink("kofi");
     expect(invoke.mock.calls).toEqual([
-      ["get_news", { product_id: "pd2r" }],
-      ["open_news_link", { product_id: "pd2r", index: 2 }],
-      ["open_product_page", { product_id: "pd2r" }],
+      ["get_news", { product_id: "pd2rx" }],
+      ["open_news_link", { product_id: "pd2rx", index: 2 }],
+      ["open_product_page", { product_id: "pd2rx" }],
       ["open_community_page"],
       ["open_social_link", { link: "kofi" }],
     ]);

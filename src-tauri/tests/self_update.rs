@@ -446,13 +446,11 @@ fn tauri_conf_trusts_only_the_key_and_endpoint_from_86() {
     let updater = &conf["plugins"]["updater"];
     assert_eq!(
         updater["pubkey"],
-        "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENENDdDN0NBNEY0MDc0RDMKUldUVGRFQlB5c2RIemN1WTd1UFJ5ZFhTQ1RSZ3ZJRWJ6R24wOXpEZWo3emtIcnR4WGxiOGQxYmUK"
+        "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFCMjIwNjgzMjREMDlFMzMKUldRem50QWtnd1lpcS9TTDNHdEI5TThtVVV0WWRrZU5lVnpNcVl3QXJYZGpGL0dndjdOc081YW8K"
     );
     assert_eq!(
         updater["endpoints"],
-        json!([
-            "https://github.com/synpoox/resurrected-launcher/releases/latest/download/latest.json"
-        ])
+        json!(["https://github.com/BRODIABLO/pd2rX-releases/releases/latest/download/latest.json"])
     );
     let keys: Vec<&str> = updater
         .as_object()

@@ -11,12 +11,12 @@ describe("?slow= dev fixture delay (issue 138)", () => {
     const base = createFixtureApi("ready", { tick: 60_000 });
     const api = withDelay(base, 500);
     let played = false;
-    void api.playProduct("pd2r").then(() => (played = true));
+    void api.playProduct("pd2rx").then(() => (played = true));
     await vi.advanceTimersByTimeAsync(499);
     expect(played).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(played).toBe(true);
-    expect((await api.getProductState("pd2r")).product_id).toBe("pd2r");
+    expect((await api.getProductState("pd2rx")).product_id).toBe("pd2rx");
     expect(api.calls.map((c) => c.name)).toEqual(["playProduct", "getProductState"]);
     base.dispose();
   });
@@ -27,7 +27,7 @@ describe("?slow= dev fixture delay (issue 138)", () => {
       const sel = selectApi(search, dev);
       if (!sel.ok) throw new Error("fixture not selected");
       let done = false;
-      void sel.api.playProduct("pd2r").then(() => (done = true));
+      void sel.api.playProduct("pd2rx").then(() => (done = true));
       await vi.advanceTimersByTimeAsync(10);
       sel.api.dispose();
       return done;

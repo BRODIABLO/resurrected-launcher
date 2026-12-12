@@ -77,7 +77,7 @@ describe("fixture API (#74 bindings)", () => {
     const chosen = await api.selectGameLocation(1);
     expect(chosen).toEqual(found[1]);
     await expect(api.selectGameLocation(found.length)).rejects.toMatchObject({ code: "invalid_request" });
-    expect((await api.getProductState("pd2r")).location).toEqual(found[1]);
+    expect((await api.getProductState("pd2rx")).location).toEqual(found[1]);
   });
 
   it("selectGameLocation is refused while the game runs", async () => {
@@ -88,12 +88,12 @@ describe("fixture API (#74 bindings)", () => {
 
   it("a save-breaking update needs the acknowledgement", async () => {
     const api = createFixtureApi("save-breaking");
-    const request = { product_id: "pd2r", kind: "update" as const };
+    const request = { product_id: "pd2rx", kind: "update" as const };
     const inspection = await api.inspectOperation(request);
     const refusal = await api.startOperation(request, inspection).catch((e: LauncherError) => e);
     expect(refusal).toMatchObject({ code: "save_breaking_not_acknowledged" });
     await api.startOperation({ ...request, acknowledge_save_breaking: true }, inspection);
-    expect((await api.getProductState("pd2r")).running).toBe("update");
+    expect((await api.getProductState("pd2rx")).running).toBe("update");
     api.dispose();
   });
 
@@ -114,26 +114,26 @@ describe("fixture API (#74 bindings)", () => {
     const api = createFixtureApi("downloading", { tick: 10 });
     const outcomes: string[] = [];
     await api.onOutcome((o) => outcomes.push(o.status));
-    await api.cancelOperation("pd2r");
-    expect((await api.getProductState("pd2r")).cancelling).toBe(true);
+    await api.cancelOperation("pd2rx");
+    expect((await api.getProductState("pd2rx")).cancelling).toBe(true);
     vi.advanceTimersByTime(20);
     expect(outcomes).toEqual(["cancelled"]);
-    expect((await api.getProductState("pd2r")).running).toBeNull();
+    expect((await api.getProductState("pd2rx")).running).toBeNull();
   });
 
   it("records calls without sending paths", async () => {
     const api = createFixtureApi("ready");
-    await api.openFolder("pd2r", "saves");
-    await api.openNewsLink("pd2r", 1);
+    await api.openFolder("pd2rx", "saves");
+    await api.openNewsLink("pd2rx", 1);
     expect(api.calls.map((c) => c.name)).toEqual(["openFolder", "openNewsLink"]);
     expect(JSON.stringify(api.calls)).not.toMatch(/[A-Z]:\\/);
   });
 
   it("reports a plugins folder as created on its first open only", async () => {
     const api = createFixtureApi("ready");
-    expect(await api.openFolder("pd2r", "saves")).toBe(false);
-    expect(await api.openFolder("pd2r", "product_plugins")).toBe(true);
-    expect(await api.openFolder("pd2r", "product_plugins")).toBe(false);
+    expect(await api.openFolder("pd2rx", "saves")).toBe(false);
+    expect(await api.openFolder("pd2rx", "product_plugins")).toBe(true);
+    expect(await api.openFolder("pd2rx", "product_plugins")).toBe(false);
     expect(await api.openFolder(null, "global_plugins")).toBe(true);
   });
 });

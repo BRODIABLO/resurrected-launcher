@@ -18,7 +18,7 @@ const GB = 1024 ** 3;
 /** How long the fixture's safe stop takes: long enough to see `cancelling` on a busy runner. */
 const SAFE_STOP_MS = 1500;
 const downloading = (done: number, total: number): ProgressEvent => ({
-  product_id: "pd2r",
+  product_id: "pd2rx",
   kind: "install",
   phase: "downloading",
   boundary: null,
@@ -43,7 +43,7 @@ describe("progress, errors and retry", () => {
           queueMicrotask(() =>
             a.emitOutcome({
               status: "failed",
-              product_id: "pd2r",
+              product_id: "pd2rx",
               kind: "install",
               error: { code: "download_failed", message: "The download failed. Check your connection, then try again." },
             }),
@@ -64,7 +64,7 @@ describe("progress, errors and retry", () => {
     act(() =>
       api.emitOutcome({
         status: "succeeded",
-        product_id: "pd2r",
+        product_id: "pd2rx",
         kind: "install",
         report: { preserved: [], remaining: [], clean_install_backups: [] },
       }),

@@ -164,6 +164,11 @@ pub(crate) fn verify_file(
 }
 
 fn require_https(url: &str) -> Result<(), LauncherError> {
+    // Debug builds only: the local origin of `PD2RX_FEED_URL`.
+    #[cfg(debug_assertions)]
+    if crate::catalog::is_debug_local(url) {
+        return Ok(());
+    }
     // shortcut: a relative redirect Location is rejected too; resolve it against the
     // request URL if a real host ever sends one.
     let uri: Uri = url.parse().map_err(|_| failed("malformed download URL"))?;
@@ -177,6 +182,10 @@ fn require_https(url: &str) -> Result<(), LauncherError> {
 /// The catalog's public-host rule (no IP literal, local or single-label host, port
 /// or user info), applied to every hop when `public_only`.
 fn require_public(url: &str, public_only: bool) -> Result<(), LauncherError> {
+    #[cfg(debug_assertions)]
+    if crate::catalog::is_debug_local(url) {
+        return Ok(());
+    }
     if public_only && crate::catalog::public_https("download URL", url.to_owned()).is_err() {
         return Err(failed(
             "download URL or redirect is not a public HTTPS host",
@@ -215,8 +224,14 @@ impl Downloader {
     /// fixture server is `127.0.0.1:<port>`). Not for production use.
     #[doc(hidden)]
     pub fn with_tls(tls: TlsConfig) -> Self {
+        // Debug builds only: plain HTTP is allowed while `PD2RX_FEED_URL` names a local origin;
+        // every request is still checked against that one origin or HTTPS.
+        #[cfg(debug_assertions)]
+        let https_only = crate::catalog::debug_feed_origin().is_none();
+        #[cfg(not(debug_assertions))]
+        let https_only = true;
         let agent = ureq::Agent::config_builder()
-            .https_only(true)
+            .https_only(https_only)
             // Redirects are followed by hand so every hop is checked for HTTPS.
             .max_redirects(0)
             .http_status_as_error(false)

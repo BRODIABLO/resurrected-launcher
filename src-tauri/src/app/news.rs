@@ -20,7 +20,7 @@ use crate::install::download::Expect;
 /// the launcher repository's mutable `catalog` release (#80, moved off
 /// `releases/latest` on #162 so launcher releases never drop it).
 pub const DEFAULT_NEWS_URL: &str =
-    "https://github.com/synpoox/resurrected-launcher/releases/download/catalog/news.json";
+    "https://github.com/BRODIABLO/pd2rX-releases/releases/download/catalog/news.json";
 
 /// "About <product>": each product's public page, bundled, never fetched. The one
 /// table, shared with the frontend (`src/products.ts` shows the button exactly for
@@ -43,7 +43,7 @@ pub enum SocialLink {
 impl SocialLink {
     pub fn url(self) -> &'static str {
         match self {
-            Self::Github => "https://github.com/synpoox/pd2-resurrected",
+            Self::Github => "https://github.com/BRODIABLO/pd2rX-releases",
             Self::Discord => COMMUNITY_URL,
             Self::Kofi => "https://ko-fi.com/projectresurrected",
         }
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(
             urls,
             [
-                "https://github.com/synpoox/pd2-resurrected",
+                "https://github.com/BRODIABLO/pd2rX-releases",
                 "https://discord.com/invite/KWGqVxmpDR",
                 "https://ko-fi.com/projectresurrected",
             ]
@@ -281,7 +281,7 @@ mod tests {
     fn default_news_url_is_the_catalog_release_asset() {
         assert_eq!(
             DEFAULT_NEWS_URL,
-            "https://github.com/synpoox/resurrected-launcher/releases/download/catalog/news.json"
+            "https://github.com/BRODIABLO/pd2rX-releases/releases/download/catalog/news.json"
         );
     }
 

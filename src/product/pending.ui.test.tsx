@@ -201,7 +201,7 @@ describe("journey dead ends (#267)", () => {
     mount("loader-update");
     await loaded();
     expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Manage PD2R" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Manage pd2rX" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Get D2RLoader" })).toBeNull();
   });
 
@@ -210,13 +210,13 @@ describe("journey dead ends (#267)", () => {
     await loaded();
     expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
     expect(screen.getByText(/The game closed while starting/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Manage PD2R" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Manage pd2rX" })).toBeTruthy();
   });
 
   it("a loader that no release fixes still has the Manage menu", async () => {
     mount("loader-modified");
     await loaded();
-    expect(screen.getByRole("button", { name: "Manage PD2R" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Manage pd2rX" })).toBeTruthy();
   });
 
   it("a deleted mod folder offers Repair but no Play", async () => {
@@ -229,7 +229,7 @@ describe("journey dead ends (#267)", () => {
   it("a startup failure keeps Manage", async () => {
     mount("startup-failed");
     await loaded();
-    expect(screen.getByRole("button", { name: "Manage PD2R" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Manage pd2rX" })).toBeTruthy();
   });
 
   it("recovery required: no Repair advice, Repair and Uninstall are disabled, and Check again says why it failed", async () => {
@@ -238,7 +238,7 @@ describe("journey dead ends (#267)", () => {
     await user.click(screen.getByRole("button", { name: "How to fix" }));
     expect(screen.queryByText(/use Repair/)).toBeNull();
     expect(screen.getByRole("button", { name: "Export diagnostics" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Manage PD2R" }));
+    await user.click(screen.getByRole("button", { name: "Manage pd2rX" }));
     expect(blocked(screen.getByRole("menuitem", { name: /^Repair/ }))).toBe(true);
     expect(blocked(screen.getByRole("menuitem", { name: /^Uninstall/ }))).toBe(true);
     await user.keyboard("{Escape}");
@@ -255,8 +255,8 @@ describe("consent dialogs open on the click (issue 138)", () => {
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Not now" }));
     const inspect = hold(api, "inspectOperation");
     await user.click(screen.getByRole("button", { name: "Clean install…" }));
-    const dialog = screen.getByRole("dialog", { name: /Replace the PD2R files/ });
-    expect(within(dialog).getByRole("status").textContent).toMatch(/Checking the PD2R files/);
+    const dialog = screen.getByRole("dialog", { name: /Replace the pd2rX files/ });
+    expect(within(dialog).getByRole("status").textContent).toMatch(/Checking the pd2rX files/);
     const confirm = within(dialog).getByRole("button", { name: "Clean install" });
     expect(blocked(confirm)).toBe(true);
     await user.click(confirm);
@@ -274,12 +274,12 @@ describe("consent dialogs open on the click (issue 138)", () => {
   it("an installed product's Manage menu offers Clean install…, which starts a consented clean install", async () => {
     const { api, user } = mount("ready");
     await loaded();
-    await user.click(screen.getByRole("button", { name: "Manage PD2R" }));
+    await user.click(screen.getByRole("button", { name: "Manage pd2rX" }));
     await user.click(screen.getByRole("menuitem", { name: "Clean install…" }));
-    const dialog = await screen.findByRole("dialog", { name: /Replace the PD2R files/ });
+    const dialog = await screen.findByRole("dialog", { name: /Replace the pd2rX files/ });
     const confirm = within(dialog).getByRole("button", { name: "Clean install" });
     await waitFor(() => expect(blocked(confirm)).toBe(false));
-    expect(within(dialog).getByText(/moves your PD2R folder aside and installs/)).toBeTruthy();
+    expect(within(dialog).getByText(/moves your pd2rX folder aside and installs/)).toBeTruthy();
     expect(within(dialog).queryByText(/doesn't match/)).toBeNull();
     await user.click(confirm);
     await waitFor(() => expect(api.calls.some((c) => c.name === "startOperation")).toBe(true));
@@ -307,10 +307,10 @@ describe("consent dialogs open on the click (issue 138)", () => {
     const { api, user } = mount("ready");
     await loaded();
     const inspect = hold(api, "inspectOperation");
-    await user.click(screen.getByRole("button", { name: "Manage PD2R" }));
+    await user.click(screen.getByRole("button", { name: "Manage pd2rX" }));
     await user.click(screen.getByRole("menuitem", { name: "Uninstall…" }));
-    const dialog = screen.getByRole("dialog", { name: /Uninstall Project Diablo 2/ });
-    expect(within(dialog).getByRole("status").textContent).toMatch(/Checking PD2R's files/);
+    const dialog = screen.getByRole("dialog", { name: /Uninstall pd2rX/ });
+    expect(within(dialog).getByRole("status").textContent).toMatch(/Checking pd2rX's files/);
     const confirm = within(dialog).getByRole("button", { name: "Uninstall" });
     expect(blocked(confirm)).toBe(true);
     // Waiting for the inspection isn't the confirm's own action: no spinner before it is chosen.
@@ -324,7 +324,7 @@ describe("consent dialogs open on the click (issue 138)", () => {
     expect(start.calls).toHaveLength(1);
     expect(busy(confirm)).toBe(true);
     start.release();
-    expect(await screen.findByRole("dialog", { name: "PD2R was uninstalled" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "pd2rX was uninstalled" })).toBeTruthy();
   });
 });
 
@@ -335,12 +335,12 @@ describe("Settings folder buttons (issue 138)", () => {
     await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByRole("tab", { name: "Folders and plugins" }));
     const open = hold(api, "openFolder");
-    const region = within(screen.getByRole("tabpanel")).getByRole("region", { name: "PD2R" });
+    const region = within(screen.getByRole("tabpanel")).getByRole("region", { name: "pd2rX" });
     const [saves, other] = within(region).getAllByRole("button");
     await user.click(saves);
     await user.click(saves);
     await user.click(other);
-    expect(open.calls).toEqual([["pd2r", "saves"]]);
+    expect(open.calls).toEqual([["pd2rx", "saves"]]);
     expect(busy(saves)).toBe(true);
     expect(blocked(other)).toBe(true);
     open.release();
@@ -362,9 +362,9 @@ describe("Uninstall confirm (issue 138)", () => {
 
   async function openUninstall(user: ReturnType<typeof userEvent.setup>) {
     await loaded();
-    await user.click(screen.getByRole("button", { name: "Manage PD2R" }));
+    await user.click(screen.getByRole("button", { name: "Manage pd2rX" }));
     await user.click(screen.getByRole("menuitem", { name: "Uninstall…" }));
-    const dialog = screen.getByRole("dialog", { name: /Uninstall Project Diablo 2/ });
+    const dialog = screen.getByRole("dialog", { name: /Uninstall pd2rX/ });
     await within(dialog).findByText("lootfilter/default.filter");
     return dialog;
   }
@@ -383,12 +383,12 @@ describe("Uninstall confirm (issue 138)", () => {
     act(() =>
       api.emitOutcome({
         status: "succeeded",
-        product_id: "pd2r",
+        product_id: "pd2rx",
         kind: "uninstall",
         report: { preserved: [], remaining: [], clean_install_backups: [] },
       }),
     );
-    expect(await screen.findByRole("dialog", { name: "PD2R was uninstalled" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "pd2rX was uninstalled" })).toBeTruthy();
   });
 
   it("an outcome that arrives before the start answers isn't overwritten by it", async () => {
@@ -405,7 +405,7 @@ describe("Uninstall confirm (issue 138)", () => {
     await user.click(confirm);
     expect(busy(confirm)).toBe(true);
     act(() =>
-      api.emitOutcome({ status: "failed", product_id: "pd2r", kind: "uninstall", error: { code: "internal", message: "File locked" } }),
+      api.emitOutcome({ status: "failed", product_id: "pd2rx", kind: "uninstall", error: { code: "internal", message: "File locked" } }),
     );
     await act(async () => reply.resolve());
     await waitFor(() => expect(busy(confirm)).toBe(false));
@@ -424,7 +424,7 @@ describe("Uninstall confirm (issue 138)", () => {
     await user.click(confirm);
     await waitFor(() => expect(starts).toHaveLength(1));
     act(() =>
-      api.emitOutcome({ status: "failed", product_id: "pd2r", kind: "uninstall", error: { code: "internal", message: "Disk full" } }),
+      api.emitOutcome({ status: "failed", product_id: "pd2rx", kind: "uninstall", error: { code: "internal", message: "Disk full" } }),
     );
     await waitFor(() => expect(busy(confirm)).toBe(false));
     expect(blocked(confirm)).toBe(false);
@@ -550,7 +550,7 @@ describe("pending across pages and the Manage menu (issue 138)", () => {
     const start = hold(api, "startOperation");
     await user.click(screen.getByRole("button", { name: "Install" }));
     await user.click(screen.getByRole("button", { name: /^Settings/ }));
-    await user.click(screen.getByRole("button", { name: "Project Diablo 2: Resurrected" }));
+    await user.click(screen.getByRole("button", { name: "pd2rX" }));
     const install = await screen.findByRole("button", { name: "Install" });
     expect(busy(install)).toBe(true);
     await user.click(install);
@@ -562,7 +562,7 @@ describe("pending across pages and the Manage menu (issue 138)", () => {
   it("the Manage menu waits while an action runs, and closes if one starts", async () => {
     const { api, user } = mount("ready");
     await loaded();
-    const manage = screen.getByRole("button", { name: "Manage PD2R" });
+    const manage = screen.getByRole("button", { name: "Manage pd2rX" });
     const play = hold(api, "playProduct");
     await user.click(screen.getByRole("button", { name: "Play" }));
     expect(blocked(manage)).toBe(true);

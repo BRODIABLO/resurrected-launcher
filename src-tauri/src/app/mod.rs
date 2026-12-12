@@ -24,7 +24,7 @@
 //! `tauri.conf.json` sets `productName` to the umbrella display name (#151): NSIS
 //! uses it for the Apps list, installer, install folder and Start menu shortcut.
 //! `mainBinaryName` keeps the technical exe name `resurrected-launcher`, and the
-//! identifier `com.projectd2r.launcher` stays fixed so the per-user data directory
+//! identifier `com.brodiablo.pd2rx.launcher` stays fixed so the per-user data directory
 //! and updater continuity do not move. In code, the display name lives in
 //! [`crate::contract::UMBRELLA_DISPLAY_NAME`]; a test keeps the two in step. The
 //! identifier follows the planned projectd2r.com domain and is equally provisional;
@@ -160,7 +160,7 @@ mod tests {
         let body = invoke_with(invoke_handler(), "ping").unwrap();
         let reply: Versioned<PingResponse> = body.deserialize().unwrap();
         assert_eq!(reply.contract_version, CONTRACT_VERSION);
-        assert_eq!(reply.data.display_name, "Project Resurrected");
+        assert_eq!(reply.data.display_name, "pd2rX Launcher");
         assert_eq!(reply.data.app_version, env!("CARGO_PKG_VERSION"));
     }
 
@@ -491,6 +491,6 @@ mod tests {
         let conf: serde_json::Value = serde_json::from_str(&root_file("tauri.conf.json")).unwrap();
         assert_eq!(conf["productName"], UMBRELLA_DISPLAY_NAME);
         assert_eq!(conf["mainBinaryName"], "resurrected-launcher");
-        assert_eq!(conf["identifier"], "com.projectd2r.launcher");
+        assert_eq!(conf["identifier"], "com.brodiablo.pd2rx.launcher");
     }
 }

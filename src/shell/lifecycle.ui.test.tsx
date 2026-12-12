@@ -44,7 +44,7 @@ describe("startup", () => {
     expect(calls.indexOf("recoverProduct")).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf("recoverProduct")).toBeLessThan(calls.indexOf("getProductState"));
     expect(calls).toContain("refreshCatalog");
-    expect(api.calls.find((c) => c.name === "recoverProduct")!.args).toEqual(["pd2r"]);
+    expect(api.calls.find((c) => c.name === "recoverProduct")!.args).toEqual(["pd2rx"]);
   });
 
   it("Play stays unavailable until recovery answers", async () => {
@@ -80,10 +80,10 @@ describe("startup", () => {
     );
     await waitFor(() => expect(finish).toBeDefined());
     const a = api;
-    await act(async () => a.emitTrayRequest({ action: "show_what_happened", product_id: "pd2r", error: null }));
+    await act(async () => a.emitTrayRequest({ action: "show_what_happened", product_id: "pd2rx", error: null }));
     await act(async () =>
       a.emitProgress({
-        product_id: "pd2r",
+        product_id: "pd2rx",
         kind: "install",
         phase: "downloading",
         boundary: null,
@@ -122,7 +122,7 @@ describe("state re-reads", () => {
     await act(async () => api.emitProgress(api.scene.progress![0]));
     await waitFor(() => expect(count(api, "getProductState")).toBeGreaterThan(before));
     const mid = count(api, "getProductState");
-    await act(async () => api.emitOutcome({ status: "cancelled", product_id: "pd2r", kind: "install" }));
+    await act(async () => api.emitOutcome({ status: "cancelled", product_id: "pd2rx", kind: "install" }));
     await waitFor(() => expect(count(api, "getProductState")).toBeGreaterThan(mid));
   });
 
@@ -144,20 +144,20 @@ describe("tray requests", () => {
     const { api, user } = mount("save-breaking");
     await loaded();
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2r", error: null }));
+    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2rx", error: null }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("checkbox")).toBeTruthy();
     // The modal hides the sidebar from the accessibility tree, so read it from the DOM.
-    expect(document.querySelector(".products [aria-current=page] .item-name")?.textContent).toBe("Project Diablo 2: Resurrected");
+    expect(document.querySelector(".products [aria-current=page] .item-name")?.textContent).toBe("pd2rX");
   });
 
   it("the same request twice opens the dialog twice", async () => {
     const { api, user } = mount("save-breaking");
     await loaded();
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2r", error: null }));
+    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2rx", error: null }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2r", error: null }));
+    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2rx", error: null }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
@@ -167,17 +167,17 @@ describe("tray requests", () => {
     await user.click(screen.getByRole("tab", { name: "Patch Notes" }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
     const error: LauncherError = { code: "game_build_unsupported", message: "D2R build 3.3.1 isn't supported." };
-    await act(async () => api.emitTrayRequest({ action: "show_what_happened", product_id: "pd2r", error }));
+    await act(async () => api.emitTrayRequest({ action: "show_what_happened", product_id: "pd2rx", error }));
     expect((await screen.findByRole("tab", { name: "Overview" })).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText(/isn't supported by/)).toBeTruthy();
-    expect(screen.getByText("PD2R can't be played yet. Its page says what to do.")).toBeTruthy();
+    expect(screen.getByText("pd2rX can't be played yet. Its page says what to do.")).toBeTruthy();
   });
 
   it("quit_while_busy opens the Quit dialog; Cancel download and quit cancels, waits, then quits", async () => {
     const { api, user } = mount("downloading", 50);
     await loaded();
-    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2r", error: null }));
-    const dialog = await screen.findByRole("dialog", { name: "Quit while PD2R is downloading?" });
+    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2rx", error: null }));
+    const dialog = await screen.findByRole("dialog", { name: "Quit while pd2rX is downloading?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel download and quit" }));
     await waitFor(() => expect(names(api)).toContain("quitLauncher"));
     expect(names(api).indexOf("cancelOperation")).toBeLessThan(names(api).indexOf("quitLauncher"));
@@ -186,7 +186,7 @@ describe("tray requests", () => {
   it("quit_while_busy: Keep downloading closes the dialog", async () => {
     const { api, user } = mount("downloading");
     await loaded();
-    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2r", error: null }));
+    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2rx", error: null }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Keep downloading" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(names(api)).not.toContain("cancelOperation");
@@ -207,8 +207,8 @@ describe("quit while busy", () => {
       quits += 1;
       return Promise.resolve();
     };
-    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2r", error: null }));
-    const dialog = await screen.findByRole("dialog", { name: "Quit while PD2R is downloading?" });
+    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2rx", error: null }));
+    const dialog = await screen.findByRole("dialog", { name: "Quit while pd2rX is downloading?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel download and quit" }));
     await waitFor(() => expect(cancels).toBe(1));
     // Live progress keeps re-rendering the shell while the stop waits.
@@ -219,7 +219,7 @@ describe("quit while busy", () => {
     expect(cancels).toBe(1);
     expect(quits).toBe(0);
     expect(within(dialog).getByRole("button", { name: "Stopping safely…" })).toBeTruthy();
-    await act(async () => api.emitOutcome({ status: "cancelled", product_id: "pd2r", kind: "install" }));
+    await act(async () => api.emitOutcome({ status: "cancelled", product_id: "pd2rx", kind: "install" }));
     await waitFor(() => expect(quits).toBe(1));
     expect(cancels).toBe(1);
   });
@@ -231,8 +231,8 @@ describe("quit when the operation already ended", () => {
   it("a cancel refused because nothing is running goes on to quit", async () => {
     const { api, user } = mount("downloading");
     await loaded();
-    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2r", error: null }));
-    const dialog = await screen.findByRole("dialog", { name: "Quit while PD2R is downloading?" });
+    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2rx", error: null }));
+    const dialog = await screen.findByRole("dialog", { name: "Quit while pd2rX is downloading?" });
     const read = api.getProductState;
     api.getProductState = async (id) => ({ ...(await read(id)), running: null });
     api.cancelOperation = refused;
@@ -249,8 +249,8 @@ describe("quit when the operation already ended", () => {
   it("a cancel refused while still running shows the error and lets the player try again", async () => {
     const { api, user } = mount("downloading");
     await loaded();
-    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2r", error: null }));
-    const dialog = await screen.findByRole("dialog", { name: "Quit while PD2R is downloading?" });
+    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2rx", error: null }));
+    const dialog = await screen.findByRole("dialog", { name: "Quit while pd2rX is downloading?" });
     api.cancelOperation = refused;
     await user.click(within(dialog).getByRole("button", { name: "Cancel download and quit" }));
     expect(await screen.findByText(/^Something went wrong/)).toBeTruthy();
@@ -263,14 +263,14 @@ describe("quit refused", () => {
   it("a refused quit shows why and re-enables both buttons", async () => {
     const { api, user } = mount("downloading");
     await loaded();
-    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2r", error: null }));
-    const dialog = await screen.findByRole("dialog", { name: "Quit while PD2R is downloading?" });
+    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2rx", error: null }));
+    const dialog = await screen.findByRole("dialog", { name: "Quit while pd2rX is downloading?" });
     api.cancelOperation = () => Promise.resolve();
     api.quitLauncher = () =>
       Promise.reject({ code: "recovery_required", message: "Recovery is still running." } satisfies LauncherError);
     await user.click(within(dialog).getByRole("button", { name: "Cancel download and quit" }));
-    await act(async () => api.emitOutcome({ status: "cancelled", product_id: "pd2r", kind: "install" }));
-    expect(await screen.findByText("An earlier change to PD2R didn't finish. Choose Check again to restore it.")).toBeTruthy();
+    await act(async () => api.emitOutcome({ status: "cancelled", product_id: "pd2rx", kind: "install" }));
+    expect(await screen.findByText("An earlier change to pd2rX didn't finish. Choose Check again to restore it.")).toBeTruthy();
     const again = within(dialog).getByRole("button", { name: "Cancel download and quit" });
     expect(again.hasAttribute("disabled")).toBe(false);
     expect(within(dialog).getByRole("button", { name: "Keep downloading" }).hasAttribute("disabled")).toBe(false);
@@ -286,12 +286,12 @@ describe("outcome report", () => {
     await act(async () =>
       api.emitOutcome({
         status: "succeeded",
-        product_id: "pd2r",
+        product_id: "pd2rx",
         kind: "clean_install",
         report: { preserved: [], remaining: [], clean_install_backups: [backup] },
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Project Diablo 2: Resurrected" }));
+    await user.click(screen.getByRole("button", { name: "pd2rX" }));
     expect(await screen.findByText(/Your previous files were backed up/)).toBeTruthy();
   });
 
@@ -302,7 +302,7 @@ describe("outcome report", () => {
     await act(async () =>
       api.emitOutcome({
         status: "succeeded",
-        product_id: "pd2r",
+        product_id: "pd2rx",
         kind: "clean_install",
         report: { preserved: [], remaining: [], clean_install_backups: [backup] },
       }),
@@ -311,7 +311,7 @@ describe("outcome report", () => {
     expect(screen.getByText(/Your previous files were backed up\./)).toBeTruthy();
     expect(document.body.textContent).not.toContain("backup-1");
     await user.click(screen.getByRole("button", { name: "Open backup" }));
-    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2r", "clean_install_backup"] });
+    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2rx", "clean_install_backup"] });
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText(/Clean install finished/)).toBeNull();
   });
@@ -322,7 +322,7 @@ describe("outcome report", () => {
     await act(async () =>
       api.emitOutcome({
         status: "succeeded",
-        product_id: "pd2r",
+        product_id: "pd2rx",
         kind: "clean_install",
         report: { preserved: [], remaining: [], clean_install_backups: ["pd2r.backup-3"] },
       }),
@@ -330,14 +330,14 @@ describe("outcome report", () => {
     await act(async () =>
       api.emitOutcome({
         status: "failed",
-        product_id: "pd2r",
+        product_id: "pd2rx",
         kind: "repair",
         error: { code: "internal", message: "Repair broke." },
       }),
     );
     expect(await screen.findByText(/Clean install finished/)).toBeTruthy();
     expect(screen.getByText(/^Something went wrong/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Manage PD2R" }));
+    await user.click(screen.getByRole("button", { name: "Manage pd2rX" }));
     await user.click(screen.getByRole("menuitem", { name: "Repair" }));
     await waitFor(() => expect(names(api)).toContain("startOperation"));
     await waitFor(() => expect(screen.queryByText(/Clean install finished/)).toBeNull());

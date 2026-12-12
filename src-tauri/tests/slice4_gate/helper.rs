@@ -139,14 +139,14 @@ pub fn progress(rig: &Rig) -> Receiver<ProgressEvent> {
 }
 
 /// A single-instance identifier no launcher uses: the real one is
-/// `com.projectd2r.launcher`, and the other suites use `mock_context`'s.
+/// `com.brodiablo.pd2rx.launcher`, and the other suites use `mock_context`'s.
 pub fn private_identifier(tag: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
     format!(
-        "com.projectd2r.launcher.slice4-gate.{tag}.{}.{nanos}",
+        "com.brodiablo.pd2rx.launcher.slice4-gate.{tag}.{}.{nanos}",
         std::process::id()
     )
 }

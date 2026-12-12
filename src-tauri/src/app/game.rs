@@ -207,10 +207,10 @@ mod catalog_state_tests {
     fn a_failed_product_reads_failed_with_its_own_error_and_the_others_refreshed() {
         let error = LauncherError::new(ErrorCode::LauncherUpdateRequired, "too old");
         let state = CatalogState::Refreshed {
-            product_errors: vec![(ProductId("pd2r".into()), error.clone())],
+            product_errors: vec![(ProductId("pd2rx".into()), error.clone())],
         };
         assert_eq!(
-            state.clone().for_product(&ProductId("pd2r".into())),
+            state.clone().for_product(&ProductId("pd2rx".into())),
             CatalogState::Failed { error }
         );
         assert_eq!(

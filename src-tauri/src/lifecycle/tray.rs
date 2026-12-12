@@ -913,7 +913,7 @@ mod tests {
         let v = view(&state(Readiness::Ready, Some("0.4.2"), "0.4.2"), None, None);
         assert_eq!(
             tooltip(&[v]),
-            "Project Resurrected\nPD2R: Ready · 0.4.2 alpha (latest)"
+            "pd2rX Launcher\nPD2R: Ready · 0.4.2 alpha (latest)"
         );
     }
 

@@ -21,7 +21,7 @@ describe("news renders as text and opens by index", () => {
   it("markup in a headline, summary and tag is shown as text, never parsed", async () => {
     mount("ready", {
       prepare: (a) => {
-        a.scene.news.pd2r = {
+        a.scene.news.pd2rx = {
           status: "ok",
           items: [{ tag: "<b>Guide</b>", title: HOSTILE, summary: `summary ${HOSTILE}`, published: "2026-11-01" }],
         };
@@ -43,7 +43,7 @@ describe("news renders as text and opens by index", () => {
     await user.click(items[2]);
     const call = api.calls.at(-1)!;
     expect(call.name).toBe("openNewsLink");
-    expect(call.args).toEqual(["pd2r", 2]);
+    expect(call.args).toEqual(["pd2rx", 2]);
     expect(call.args.every((a) => typeof a !== "string" || !/[:/]/.test(a))).toBe(true);
   });
 

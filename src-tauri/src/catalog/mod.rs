@@ -20,6 +20,8 @@ pub mod news;
 mod sync;
 
 pub(crate) use check::https as public_https;
+#[cfg(debug_assertions)]
+pub(crate) use check::{debug_feed_origin, is_debug_local};
 pub use error::CatalogError;
 pub use feed::{
     old_launcher_size_note, Availability, Feed, FeedProduct, ReleasePointer, MAX_MANIFEST_SIZE,

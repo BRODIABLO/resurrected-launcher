@@ -1,21 +1,4 @@
 {
   "schema_version": 1,
-  "items": [
-    {
-      "product_id": "pd2r",
-      "kind": "announcement",
-      "title": "PD2R 0.2.0-alpha is out",
-      "summary": "The second patch is ready to install from the launcher. Uber bosses, maps, and more. See the release for more.",
-      "published": "2026-11-08",
-      "url": "https://github.com/synpoox/pd2-resurrected/releases/tag/v0.2.0-alpha"
-    },
-    {
-      "product_id": "pd2r",
-      "kind": "announcement",
-      "title": "Join the Discord",
-      "summary": "Follow and stay up to date with the progress of all of our projects.",
-      "published": "2026-11-07",
-      "url": "https://discord.gg/KWGqVxmpDR"
-    }
-  ]
+  "items": []
 }

@@ -341,14 +341,17 @@ fn links_follow_the_latest_started_reply() {
 #[test]
 fn product_pages_are_bundled_and_only_for_listed_products() {
     let rig = Rig::new();
-    rig.invoke("open_product_page", json!({ "product_id": "pd2r" }))
+    rig.invoke("open_product_page", json!({ "product_id": "pd2rx" }))
         .unwrap();
-    assert_eq!(rig.opened(), ["https://github.com/synpoox/pd2-resurrected"]);
+    assert_eq!(
+        rig.opened(),
+        ["https://github.com/BRODIABLO/pd2rX-releases"]
+    );
     assert_eq!(
         product_pages(),
         [(
-            "pd2r".to_owned(),
-            "https://github.com/synpoox/pd2-resurrected".to_owned()
+            "pd2rx".to_owned(),
+            "https://github.com/BRODIABLO/pd2rX-releases".to_owned()
         )]
     );
     for product in ["project-forever", "project-09", "unknown"] {

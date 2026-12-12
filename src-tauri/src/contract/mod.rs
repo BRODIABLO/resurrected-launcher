@@ -37,4 +37,4 @@ pub const CONTRACT_VERSION: u32 = 2;
 
 /// The provisional umbrella display name. This is the only place it lives; swap it
 /// here (see GLOSSARY.md, web ADR 0004). Never "PD2Resurrect".
-pub const UMBRELLA_DISPLAY_NAME: &str = "Project Resurrected";
+pub const UMBRELLA_DISPLAY_NAME: &str = "pd2rX Launcher";

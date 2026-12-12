@@ -2,7 +2,7 @@
 //!
 //! Shown as a Windows toast under the launcher's own AppUserModelID, registered
 //! per user under `HKCU\Software\Classes\AppUserModelId\<identifier>` so the toast
-//! reads "Project Resurrected" wherever the exe runs from.
+//! reads "pd2rX Launcher" wherever the exe runs from.
 //!
 //! Why (#104): tauri-plugin-notification, used before, sent the toast under the
 //! bare identifier unless the exe sat in `target\debug` or `target\release`. Windows
@@ -210,7 +210,7 @@ mod tests {
     #[ignore = "shows a real Windows toast"]
     fn a_registered_app_id_shows_a_real_toast() {
         let dir = tempfile::tempdir().unwrap();
-        let id = format!("com.projectd2r.launcher.test-{}", std::process::id());
+        let id = format!("com.brodiablo.pd2rx.launcher.test-{}", std::process::id());
         let shown = show_toast(dir.path(), &id);
         std::thread::sleep(std::time::Duration::from_secs(2));
         #[link(name = "advapi32")]
@@ -236,8 +236,8 @@ mod tests {
     #[test]
     fn the_app_id_is_registered_under_classes() {
         assert_eq!(
-            app_id_key("com.projectd2r.launcher"),
-            r"Software\Classes\AppUserModelId\com.projectd2r.launcher"
+            app_id_key("com.brodiablo.pd2rx.launcher"),
+            r"Software\Classes\AppUserModelId\com.brodiablo.pd2rx.launcher"
         );
     }
 }

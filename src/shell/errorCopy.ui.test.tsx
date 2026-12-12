@@ -45,7 +45,7 @@ describe("catalog problems (#272)", () => {
     });
     expect(
       await screen.findByText(
-        "alpha 0.4.1 verified · A launcher update is needed for the latest PD2R · Settings → Launcher → Check for updates",
+        "alpha 0.4.1 verified · A launcher update is needed for the latest pd2rX · Settings → Launcher → Check for updates",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/^Offline/)).toBeNull();
@@ -55,7 +55,7 @@ describe("catalog problems (#272)", () => {
     mount("offline-empty", (a) => {
       a.scene.state.catalog = { status: "failed", error: { code: "metadata_invalid", message: "bad json at 3:4" } };
     });
-    expect(await screen.findByText("The latest PD2R release information couldn't be read · Try again later")).toBeTruthy();
+    expect(await screen.findByText("The latest pd2rX release information couldn't be read · Try again later")).toBeTruthy();
   });
 });
 
@@ -74,7 +74,7 @@ describe("error copy (#272)", () => {
     await screen.findByRole("tablist");
     act(() =>
       api.emitTrayRequest({
-        product_id: "pd2r",
+        product_id: "pd2rx",
         action: "overview",
         error: { code: "insufficient_space", message: "2147483648 bytes needed, 1073741824 free on C:\\Games" },
       } as never),
@@ -119,7 +119,7 @@ describe("install inspection, recommended release (#272)", () => {
       const s = await read(id);
       return { ...s, recommended: { release_id: "pd2r-0.4.3-alpha", display_version: "0.4.3", save_breaking: false } };
     };
-    act(() => api.emitOutcome({ status: "cancelled", product_id: "pd2r", kind: "install" }));
+    act(() => api.emitOutcome({ status: "cancelled", product_id: "pd2rx", kind: "install" }));
     await waitFor(() => expect(calls(api, "inspectOperation").length).toBeGreaterThan(1));
   });
 });

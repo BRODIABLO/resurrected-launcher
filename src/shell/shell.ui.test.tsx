@@ -51,25 +51,25 @@ describe("shell", () => {
     expect(screen.getByText(BRANDING.name)).toBeTruthy();
     const products = within(screen.getByRole("list", { name: "Products" })).getAllByRole("button");
     expect(products.map((b) => b.textContent)).toEqual([
-      "Project Diablo 2: Resurrected",
+      "pd2rX",
       "Diablo II: Resurrected 09",
     ]);
     expect(products[0].getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
-  it("opens on the last product, or PD2R", async () => {
+  it("opens on the last product, or pd2rX", async () => {
     localStorage.setItem(LAST_PRODUCT_KEY, "project-09");
     const { user } = mount("ready");
     expect(screen.getByRole("button", { name: "Diablo II: Resurrected 09" }).getAttribute("aria-current")).toBe("page");
-    await user.click(screen.getByRole("button", { name: "Project Diablo 2: Resurrected" }));
-    expect(localStorage.getItem(LAST_PRODUCT_KEY)).toBe("pd2r");
+    await user.click(screen.getByRole("button", { name: "pd2rX" }));
+    expect(localStorage.getItem(LAST_PRODUCT_KEY)).toBe("pd2rx");
   });
 
-  it("a saved Forever selection falls back to PD2R", () => {
+  it("a saved Forever selection falls back to pd2rX", () => {
     localStorage.setItem(LAST_PRODUCT_KEY, "project-forever");
     mount("ready");
-    expect(screen.getByRole("button", { name: "Project Diablo 2: Resurrected" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: "pd2rX" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("window controls and the drag region call the window commands", async () => {
@@ -91,40 +91,38 @@ describe("shell", () => {
     await loaded();
     await screen.findByText(/TCP\/IP co-op testing weekend/);
     const order: string[] = [];
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < 11; i++) {
       await user.tab();
       order.push(focused().getAttribute("aria-label") ?? focused().textContent!.replace(/\s+/g, " ").trim());
     }
-    expect(order.slice(0, 10)).toEqual([
+    expect(order.slice(0, 8)).toEqual([
       "Minimise",
       "Close",
-      "Project Diablo 2: Resurrected",
+      "pd2rX",
       "Settings",
       "GitHub",
-      "Discord",
-      "Ko-fi",
       "Overview",
       "Play",
-      "Manage PD2R",
+      "Manage pd2rX",
     ]);
-    expect(order.slice(10).every((t) => /ago/.test(t))).toBe(true);
+    expect(order.slice(8).every((t) => /ago/.test(t))).toBe(true);
   });
 
   it("arrow keys move within the sidebar list; Enter activates", async () => {
     const { user } = mount("ready");
     await loaded();
-    screen.getByRole("button", { name: "Project Diablo 2: Resurrected" }).focus();
+    screen.getByRole("button", { name: "pd2rX" }).focus();
     await user.keyboard("{ArrowDown}");
     expect(focused().textContent).toBe("Diablo II: Resurrected 09");
     await user.keyboard("{Enter}");
     expect(focused().getAttribute("aria-current")).toBe("page");
   });
 
-  it("sidebar social links sit below Settings and open by id", async () => {
+  it("sidebar social link sits below Settings and open by id", async () => {
     const { api, user } = mount("ready");
     await loaded();
     const settings = screen.getByRole("button", { name: "Settings" });
-    for (const [label, id] of [["GitHub", "github"], ["Discord", "discord"], ["Ko-fi", "kofi"]]) {
+    for (const [label, id] of [["GitHub", "github"]]) {
       const link = screen.getByRole("button", { name: label });
       expect(link.getAttribute("title")).toBe(label);
       expect(link.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
@@ -162,7 +160,7 @@ describe("product page", () => {
     const notes = screen.getByRole("tab", { name: "Patch Notes" });
     expect(focused()).toBe(notes);
     expect(notes.getAttribute("aria-selected")).toBe("true");
-    expect(await screen.findByRole("heading", { name: "Project Diablo 2: Resurrected Patch 0.4.2 notes" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "pd2rX Patch 0.4.2 notes" })).toBeTruthy();
   });
 
   it("the hero title is always exactly two lines and the art has an accessible name", async () => {
@@ -210,7 +208,7 @@ describe("product page", () => {
 
   it("news: up to three items, opened by index", async () => {
     const { api, user } = mount("ready", (a) => {
-      a.scene.news.pd2r = {
+      a.scene.news.pd2rx = {
         status: "ok",
         items: ["2026-11-01", "2026-11-05", "2026-10-01", "2026-11-03"].map((d, i) => ({ tag: "Guide", title: `N${i}`, published: d })),
       };
@@ -220,12 +218,12 @@ describe("product page", () => {
     const items = within(feed).getAllByRole("button", { name: /N\d/ });
     expect(items.map((b) => b.textContent!.match(/N\d/)![0])).toEqual(["N1", "N3", "N0"]);
     await user.click(items[0]);
-    expect(api.calls.at(-1)).toEqual({ name: "openNewsLink", args: ["pd2r", 1] });
+    expect(api.calls.at(-1)).toEqual({ name: "openNewsLink", args: ["pd2rx", 1] });
   });
 
   it("news: See all lists every item newest first, in-app (issue 192)", async () => {
     const { api, user } = mount("ready", (a) => {
-      a.scene.news.pd2r = {
+      a.scene.news.pd2rx = {
         status: "ok",
         items: ["2026-11-01", "2026-11-05", "2026-10-01", "2026-11-03"].map((d, i) => ({ tag: "Guide", title: `N${i}`, published: d })),
       };
@@ -239,7 +237,7 @@ describe("product page", () => {
     const items = within(dialog).getAllByRole("button", { name: /N\d/ });
     expect(items.map((b) => b.textContent!.match(/N\d/)![0])).toEqual(["N1", "N3", "N0", "N2"]);
     await user.click(items[3]);
-    expect(api.calls.at(-1)).toEqual({ name: "openNewsLink", args: ["pd2r", 2] });
+    expect(api.calls.at(-1)).toEqual({ name: "openNewsLink", args: ["pd2rx", 2] });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(seeAll);
@@ -247,7 +245,7 @@ describe("product page", () => {
 
   it("news: three items or fewer have no See all", async () => {
     mount("ready", (a) => {
-      a.scene.news.pd2r = {
+      a.scene.news.pd2rx = {
         status: "ok",
         items: ["2026-11-01", "2026-11-05", "2026-10-01"].map((d, i) => ({ tag: "Guide", title: `N${i}`, published: d })),
       };
@@ -258,7 +256,7 @@ describe("product page", () => {
 
   it("news cards show tag, date, title and an optional summary, inside the link (issue 139)", async () => {
     const { api, user } = mount("ready", (a) => {
-      a.scene.news.pd2r = {
+      a.scene.news.pd2rx = {
         status: "ok",
         items: [
           { tag: "Announcement", title: "With summary", summary: "A short description.", published: "2026-11-05" },
@@ -274,7 +272,7 @@ describe("product page", () => {
     expect(second.querySelector(".feed-summary")).toBeNull();
     expect(within(second).getByText("Guide").className).toBe("feed-tag");
     await user.click(within(first).getByText("A short description."));
-    expect(api.calls.at(-1)).toEqual({ name: "openNewsLink", args: ["pd2r", 0] });
+    expect(api.calls.at(-1)).toEqual({ name: "openNewsLink", args: ["pd2rx", 0] });
   });
 
   it("news: a refused link shows why and reloads the feed", async () => {
@@ -379,7 +377,7 @@ describe("product page", () => {
   });
 
   it("news: empty renders nothing; offline offers Retry", async () => {
-    mount("ready", (a) => (a.scene.news.pd2r = { status: "ok", items: [] }));
+    mount("ready", (a) => (a.scene.news.pd2rx = { status: "ok", items: [] }));
     await screen.findByRole("button", { name: /Play/ });
     // While news is still loading the section shows its heading; it must vanish once the empty list lands.
     await waitFor(() => expect(screen.queryByRole("region", { name: "News" })).toBeNull());
@@ -454,7 +452,7 @@ describe("product page", () => {
     await user.click(within(await loaded()).getByRole("tab", { name: "Patch Notes" }));
     const title = await screen.findByRole("heading", { level: 2 });
     // The status is not repeated (#128): it is the tag, and the title says "Patch 0.2.0 notes".
-    expect([...title.children].map((s) => s.textContent)).toEqual(["Project Diablo 2: Resurrected", "Patch 0.2.0 notes"]);
+    expect([...title.children].map((s) => s.textContent)).toEqual(["pd2rX", "Patch 0.2.0 notes"]);
     expect(screen.getByText("Big patch.").className).toBe("notes-summary");
     const meta = document.querySelector(".notes-meta")!;
     expect(meta.querySelector(".k")?.textContent).toBe("Alpha");
@@ -677,7 +675,7 @@ describe("product page", () => {
     const { user } = mount("blocked");
     await user.click(within(await loaded()).getByRole("tab", { name: "Patch Notes" }));
     expect(screen.getByRole("img", { name: "needs attention" }).closest("[role=tab]")!.textContent).toMatch(/Overview/);
-    expect(screen.queryByRole("button", { name: "Manage PD2R" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Manage pd2rX" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     const play = screen.getByRole("button", { name: "Play" });
     expect((play as HTMLButtonElement).disabled).toBe(true);
@@ -715,11 +713,11 @@ describe("product page", () => {
   });
 
   it("the first launch after an update opens Patch Notes once", async () => {
-    localStorage.setItem(seenKey("pd2r"), "pd2r-0.4.1-alpha");
+    localStorage.setItem(seenKey("pd2rx"), "pd2r-0.4.1-alpha");
     mount("ready");
     const tabs = await loaded();
     expect(within(tabs).getByRole("tab", { name: "Patch Notes" }).getAttribute("aria-selected")).toBe("true");
-    expect(localStorage.getItem(seenKey("pd2r"))).toBe("pd2r-0.4.2-alpha");
+    expect(localStorage.getItem(seenKey("pd2rx"))).toBe("pd2r-0.4.2-alpha");
     cleanup();
     mount("ready");
     expect(within(await loaded()).getByRole("tab", { name: /Overview/ }).getAttribute("aria-selected")).toBe("true");
@@ -741,7 +739,7 @@ describe("menus and dialogs", () => {
   it("⋯ menu: arrow keys, Esc closes and returns focus to ⋯", async () => {
     const { api, user } = mount("ready");
     await loaded();
-    const trigger = screen.getByRole("button", { name: "Manage PD2R" });
+    const trigger = screen.getByRole("button", { name: "Manage pd2rX" });
     await user.click(trigger);
     const menu = screen.getByRole("menu");
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
@@ -761,26 +759,26 @@ describe("menus and dialogs", () => {
     expect(focused()).toBe(trigger);
     await user.click(trigger);
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2r", "saves"] });
+    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2rx", "saves"] });
     expect(focused()).toBe(trigger);
   });
 
   it("⋯ menu stays while the game runs: Repair, Clean install… and Uninstall say why they're unavailable", async () => {
     const { api, user } = mount("running");
     await loaded();
-    await user.click(screen.getByRole("button", { name: "Manage PD2R" }));
+    await user.click(screen.getByRole("button", { name: "Manage pd2rX" }));
     const menu = screen.getByRole("menu");
     for (const name of [/^Repair/, /^Clean install…/, /^Uninstall…/]) {
       const item = within(menu).getByRole("menuitem", { name });
       expect(item.getAttribute("aria-disabled")).toBe("true");
-      expect(document.getElementById(item.getAttribute("aria-describedby")!)!.textContent).toBe("Quit PD2R first");
+      expect(document.getElementById(item.getAttribute("aria-describedby")!)!.textContent).toBe("Quit pd2rX first");
     }
     const before = api.calls.length;
     await user.click(within(menu).getByRole("menuitem", { name: /^Repair/ }));
     expect(api.calls.slice(before).map((c) => c.name)).not.toContain("inspectOperation");
     expect(screen.getByRole("menu")).toBeTruthy();
     await user.click(within(menu).getByRole("menuitem", { name: "Open saves folder" }));
-    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2r", "saves"] });
+    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2rx", "saves"] });
   });
 
   it("d2r-choose: radio list from detectGameLocations, chosen by index", async () => {
@@ -790,7 +788,7 @@ describe("menus and dialogs", () => {
     const dialog = await screen.findByRole("dialog", { name: "Choose your D2R installation" });
     const radios = await within(dialog).findAllByRole("radio");
     expect(radios).toHaveLength(2);
-    expect(within(dialog).getByText(/Battle\.net · build 3\.3\.0 · PD2R is installed here/)).toBeTruthy();
+    expect(within(dialog).getByText(/Battle\.net · build 3\.3\.0 · pd2rX is installed here/)).toBeTruthy();
     await user.click(radios[1]);
     await user.click(within(dialog).getByRole("button", { name: "Use this installation" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -835,7 +833,7 @@ describe("menus and dialogs", () => {
     expect(update.disabled).toBe(false);
     await user.click(update);
     const start = api.calls.find((c) => c.name === "startOperation")!;
-    expect(start.args[0]).toEqual({ product_id: "pd2r", kind: "update", acknowledge_save_breaking: true });
+    expect(start.args[0]).toEqual({ product_id: "pd2rx", kind: "update", acknowledge_save_breaking: true });
   });
 
   it("save-breaking: Not now starts nothing", async () => {
@@ -848,27 +846,27 @@ describe("menus and dialogs", () => {
 
   it("uninstall: Kept and Not touched, then a short result with Open folder actions and no file lists", async () => {
     const { api, user } = mount("uninstall");
-    const dialog = await screen.findByRole("dialog", { name: "Uninstall Project Diablo 2: Resurrected?" });
+    const dialog = await screen.findByRole("dialog", { name: "Uninstall pd2rX?" });
     expect(within(dialog).getByText(/Kept:/)).toBeTruthy();
     expect(within(dialog).getByText(/Diablo II: Resurrected, D2RLoader and other products/)).toBeTruthy();
     expect(within(dialog).getByText("lootfilter/default.filter")).toBeTruthy();
-    expect(within(dialog).getByText(/2 changed files move to a\s+backup folder next to the PD2R folder\./)).toBeTruthy();
+    expect(within(dialog).getByText(/2 changed files move to a\s+backup folder next to the pd2rX folder\./)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Uninstall" }));
-    const done = await screen.findByRole("dialog", { name: "PD2R was uninstalled" });
+    const done = await screen.findByRole("dialog", { name: "pd2rX was uninstalled" });
     expect(within(done).getByText("Your saves and settings were kept.")).toBeTruthy();
-    expect(within(done).getByText(/1 file stayed in the PD2R folder: your edited settings and files the launcher didn't install\./)).toBeTruthy();
+    expect(within(done).getByText(/1 file stayed in the pd2rX folder: your edited settings and files the launcher didn't install\./)).toBeTruthy();
     expect(within(done).queryByText("lootfilter/my-filter.filter")).toBeNull();
     expect(within(done).queryByRole("list")).toBeNull();
     await user.click(within(done).getByRole("button", { name: "Open saves folder" }));
-    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2r", "saves"] });
+    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2rx", "saves"] });
     // A file the launcher didn't install is still there, so its folder can be opened.
-    await user.click(within(done).getByRole("button", { name: "Open PD2R folder" }));
-    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2r", "settings"] });
+    await user.click(within(done).getByRole("button", { name: "Open pd2rX folder" }));
+    expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: ["pd2rx", "settings"] });
   });
 
   it("quit while busy: Cancel download and quit waits for the cancel, then quits", async () => {
     const { api, user } = mount("quit-busy", undefined, 50);
-    const dialog = await screen.findByRole("dialog", { name: "Quit while PD2R is downloading?" });
+    const dialog = await screen.findByRole("dialog", { name: "Quit while pd2rX is downloading?" });
     expect(within(dialog).getByText(/Nothing is installed until a download finishes/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Cancel download and quit" }));
     expect(within(dialog).getByRole("button", { name: "Stopping safely…" })).toBeTruthy();
@@ -912,7 +910,7 @@ describe("journey states", () => {
     const { api } = mount("downloading");
     await screen.findByText(/Downloading alpha 0\.4\.2/);
     const at = (phase: ProgressEvent["phase"], over: Partial<ProgressEvent> = {}): ProgressEvent => ({
-      product_id: "pd2r",
+      product_id: "pd2rx",
       kind: "install",
       phase,
       boundary: null,
@@ -963,7 +961,7 @@ describe("journey states", () => {
     const { api } = mount("downloading");
     await screen.findByText(/Downloading alpha 0\.4\.2/);
     const at = (phase: ProgressEvent["phase"], boundary: string, files: [number, number] | null): ProgressEvent => ({
-      product_id: "pd2r",
+      product_id: "pd2rx",
       kind: "install",
       phase,
       boundary,
@@ -1080,7 +1078,7 @@ describe("journey states", () => {
     mount("install", (a) => {
       a.scene.inspections = { install: { files_added: 1, files_kept: 2340 } };
     });
-    expect(await screen.findByText("alpha 0.4.2 · 1 file missing from the PD2R in your game folder · 1.2 GB to download · 3.6 GB free space needed")).toBeTruthy();
+    expect(await screen.findByText("alpha 0.4.2 · 1 file missing from the pd2rX in your game folder · 1.2 GB to download · 3.6 GB free space needed")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Install" })).toBeTruthy();
   });
 
