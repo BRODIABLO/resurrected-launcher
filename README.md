@@ -22,7 +22,7 @@ Fork changes:
 - Names: the product is "pd2rX" and the launcher is "pd2rX Launcher" (`productName` in `tauri.conf.json`, `UMBRELLA_DISPLAY_NAME`, `src/shell/branding.ts`, `index.html`). The diagnostics header line no longer repeats the word "launcher".
 - Links: the About page and the sidebar GitHub icon open `https://github.com/BRODIABLO/pd2rX-releases`. `news/news.json` has no items yet.
 - Sidebar: the Discord and Ko-fi links are removed (they pointed at upstream's); only the GitHub link stays. The product page's "Follow for updates on Discord" button, for products without a page, is untouched.
-- Not changed yet: the icons in `src-tauri/icons/` and the hero art are still upstream's.
+- Icons: the icons in `src-tauri/icons/` and the hero art stay upstream's (decision of 2026-12-09).
 - App identifier: `com.brodiablo.pd2rx.launcher` (`tauri.conf.json`, its tests and `docs/specs/launcher-ui.md`), so this launcher's per-user data directory is separate from an upstream install's.
 - Debug feed override: a debug build (`cargo tauri dev`, `cargo test`) reads the environment variable `PD2RX_FEED_URL`, such as `http://127.0.0.1:8123/feed.json`, as its feed, and then the feed, manifest and archive URL checks and the downloader accept plain HTTP on exactly that `127.0.0.1:<port>` origin, nothing else. It exists for local live checks and is compiled out of release builds (`#[cfg(debug_assertions)]`).
 - Kept as upstream: the binary name `resurrected-launcher`, and all other code.
