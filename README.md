@@ -12,15 +12,15 @@ Resurrected Launcher installs, updates and starts Diablo II: Resurrected mods. I
 
 ## pd2rX fork
 
-This repository is a fork of [synpoox/resurrected-launcher](https://github.com/synpoox/resurrected-launcher) (MIT) that installs, updates and starts pd2rX instead of PD2R. The fork changes values and identifiers only, so it stays syncable with upstream. Releases, the feed and the launcher's update files live in the public releases-only repository [BRODIABLO/pd2rX-releases](https://github.com/BRODIABLO/pd2rX-releases).
+This repository is a fork of [synpoox/resurrected-launcher](https://github.com/synpoox/resurrected-launcher) (MIT) that installs, updates and starts pd2rX instead of PD2R. The fork changes values and identifiers only, so it stays syncable with upstream. Releases, the `catalog` feed and the launcher's update files live in this fork's own releases, [BRODIABLO/resurrected-launcher](https://github.com/BRODIABLO/resurrected-launcher).
 
 Fork changes:
 
-- Release feed: `DEFAULT_FEED_URL` in `src-tauri/src/catalog/sync.rs` and `DEFAULT_NEWS_URL` in `src-tauri/src/app/news.rs` point at the `catalog` release of `BRODIABLO/pd2rX-releases`.
-- Launcher self-update: `plugins.updater.pubkey` and `plugins.updater.endpoints` in `src-tauri/tauri.conf.json` are the fork's own minisign public key and `https://github.com/BRODIABLO/pd2rX-releases/releases/latest/download/latest.json`. The private key stays outside every repository. `RELEASE_PAGE` in `src-tauri/src/app/selfupdate.rs` and the signed-artifact URL check in `src-tauri/tests/slice5_gate/signed_artifacts.rs` follow it.
+- Release feed: `DEFAULT_FEED_URL` in `src-tauri/src/catalog/sync.rs` and `DEFAULT_NEWS_URL` in `src-tauri/src/app/news.rs` point at the `catalog` release of `BRODIABLO/resurrected-launcher`.
+- Launcher self-update: `plugins.updater.pubkey` and `plugins.updater.endpoints` in `src-tauri/tauri.conf.json` are the fork's own minisign public key and `https://github.com/BRODIABLO/resurrected-launcher/releases/latest/download/latest.json`. The private key stays outside every repository. `RELEASE_PAGE` in `src-tauri/src/app/selfupdate.rs` and the signed-artifact URL check in `src-tauri/tests/slice5_gate/signed_artifacts.rs` follow it.
 - Product id `pd2r` becomes `pd2rx`: `src/products.ts`, `src/product-pages.json`, the product named in `src-tauri/src/app/game.rs`, and the frontend fixtures and tests. The hero art key stays `pd2r`.
 - Names: the product is "pd2rX" and the launcher is "pd2rX Launcher" (`productName` in `tauri.conf.json`, `UMBRELLA_DISPLAY_NAME`, `src/shell/branding.ts`, `index.html`). The diagnostics header line no longer repeats the word "launcher".
-- Links: the About page and the sidebar GitHub icon open `https://github.com/BRODIABLO/pd2rX-releases`. `news/news.json` has no items yet.
+- Links: the About page and the sidebar GitHub icon open `https://github.com/BRODIABLO/resurrected-launcher`. `news/news.json` has no items yet.
 - Sidebar: the Discord and Ko-fi links are removed (they pointed at upstream's); only the GitHub link stays. The product page's "Follow for updates on Discord" button, for products without a page, is untouched.
 - Icons: the icons in `src-tauri/icons/` and the hero art stay upstream's (decision of 2026-12-09).
 - App identifier: `com.brodiablo.pd2rx.launcher` (`tauri.conf.json`, its tests and `docs/specs/launcher-ui.md`), so this launcher's per-user data directory is separate from an upstream install's.
@@ -49,7 +49,7 @@ Resolve conflicts by keeping the fork values listed above, then run the checks i
 
 ## Download
 
-Download `pd2rX-Launcher_<version>_x64-setup.exe` from the [Releases page](https://github.com/BRODIABLO/pd2rX-releases/releases/latest) and run it.
+Download `pd2rX-Launcher_<version>_x64-setup.exe` from the [Releases page](https://github.com/BRODIABLO/resurrected-launcher/releases/latest) and run it.
 
 - The installer installs for your user only. It needs no administrator rights.
 - The installer needs an internet connection only if Microsoft WebView2 is missing from your PC.
