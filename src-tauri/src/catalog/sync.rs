@@ -19,7 +19,7 @@ use crate::state::StateStore;
 /// `catalog` release, replaced in place on each publication. GitHub redirects the
 /// download to its object storage (#62, #119).
 pub const DEFAULT_FEED_URL: &str =
-    "https://github.com/BRODIABLO/pd2rX-releases/releases/download/catalog/feed.json";
+    "https://github.com/BRODIABLO/resurrected-launcher/releases/download/catalog/feed.json";
 
 /// Cache identity of the feed.
 pub const FEED_IDENTITY: &str = "feed";
@@ -224,6 +224,20 @@ fn keep_cached_pointers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fork reads its feed and self-updates from its own repository (#1299).
+    #[test]
+    fn feed_and_updater_urls_name_the_fork_repository() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let endpoint = conf["plugins"]["updater"]["endpoints"][0].as_str().unwrap();
+        for url in [DEFAULT_FEED_URL, endpoint] {
+            assert!(
+                url.starts_with("https://github.com/BRODIABLO/resurrected-launcher/"),
+                "{url}"
+            );
+        }
+    }
 
     /// Live check that the published feed downloads over HTTPS through GitHub's
     /// redirect to object storage and is a valid feed. Product checksums live on

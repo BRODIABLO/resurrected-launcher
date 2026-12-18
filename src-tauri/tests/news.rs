@@ -345,13 +345,13 @@ fn product_pages_are_bundled_and_only_for_listed_products() {
         .unwrap();
     assert_eq!(
         rig.opened(),
-        ["https://github.com/BRODIABLO/pd2rX-releases"]
+        ["https://github.com/BRODIABLO/resurrected-launcher"]
     );
     assert_eq!(
         product_pages(),
         [(
             "pd2rx".to_owned(),
-            "https://github.com/BRODIABLO/pd2rX-releases".to_owned()
+            "https://github.com/BRODIABLO/resurrected-launcher".to_owned()
         )]
     );
     for product in ["project-forever", "project-09", "unknown"] {
