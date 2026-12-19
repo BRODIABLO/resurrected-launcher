@@ -141,7 +141,7 @@ jobs:
           if ($setup.Count -ne 1) { Write-Output "::error::Expected one installer in $dir, found $($setup.Count)."; exit 1 }
           $sig = "$($setup[0].FullName).sig"
           if (-not (Test-Path $sig)) { Write-Output "::error::Missing updater signature $sig."; exit 1 }
-          # productName "Project Resurrected" has a space; GitHub would rename the
+          # productName "pd2rX Launcher" has a space; GitHub would rename the
           # uploaded asset (space to dot) and break the latest.json URL (#151).
           $name = $setup[0].Name -replace ' ', '-'
           if ($name -ne $setup[0].Name) {
@@ -223,12 +223,16 @@ jobs:
         run: |
           notes="docs/release/notes/$VERSION.md"
           [ -f "$notes" ] || { echo "::error::Missing release notes $notes."; exit 1; }
-          setup="release-assets/Project-Resurrected_${VERSION}_x64-setup.exe"
+          # The build job renamed the installer (space to dash); take the one it uploaded.
+          shopt -s nullglob
+          installers=(release-assets/*_"${VERSION}"_x64-setup.exe)
+          [ "${#installers[@]}" -eq 1 ] || { echo "::error::Expected one installer in release-assets, found ${#installers[@]}."; exit 1; }
+          setup="${installers[0]}"
           for f in "$setup" "$setup.sig" release-assets/latest.json; do
             [ -f "$f" ] || { echo "::error::Missing release asset $f."; exit 1; }
           done
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "Project Resurrected launcher $VERSION" \
+            --title "pd2rX Launcher $VERSION" \
             --notes-file "$notes" \
             "$setup" "$setup.sig" release-assets/latest.json
           echo "::notice::Draft release created for $TAG. Open it, check it, then click Publish."
