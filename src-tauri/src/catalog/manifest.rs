@@ -230,6 +230,11 @@ pub struct ReleaseManifest {
     previous_defaults: BTreeMap<String, Vec<Sha256Digest>>,
     pub compatibility: Compatibility,
     pub saves: Saves,
+    /// Optional (#1226, BRODIABLO/Diablo): files an earlier build or a manual copy left in
+    /// `install_root` that this release no longer ships and that must not stay
+    /// active, such as a stray plugin DLL. Install, Update and Repair move each
+    /// one that exists to the labelled backup. Never overlaps `inventory`.
+    pub retired_files: Vec<RelativePath>,
 }
 
 impl ReleaseManifest {
@@ -432,6 +437,9 @@ struct RawManifest {
     empty_dirs: Vec<String>,
     compatibility: RawCompatibility,
     saves: RawSaves,
+    /// Added after schema 3 shipped (BRODIABLO/Diablo#1226), so manifests without it still parse.
+    #[serde(default)]
+    retired_files: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -640,6 +648,38 @@ fn packs(
     Ok(out)
 }
 
+/// `retired_files`: safe relative paths, unique ignoring case, none of them a
+/// release file, an empty dir or a folder holding one (the launcher must never
+/// move something the release itself installs).
+fn retired_files(
+    raw: Option<Vec<String>>,
+    inventory: &ExpectedInventory,
+) -> Result<Vec<RelativePath>, CatalogError> {
+    let listed: Vec<String> = inventory
+        .files()
+        .iter()
+        .map(|f| f.path.as_str())
+        .chain(inventory.empty_dirs().iter().map(RelativePath::as_str))
+        .map(str::to_uppercase)
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    each("retired_files", raw.unwrap_or_default(), |field, p| {
+        let path = check::path(field, p)?;
+        let key = path.as_str().to_uppercase();
+        if !seen.insert(key.clone()) {
+            return Err(invalid(field, "duplicate path (ignoring case)"));
+        }
+        let folder = format!("{key}/");
+        if listed.iter().any(|l| *l == key || l.starts_with(&folder)) {
+            return Err(invalid(
+                field,
+                "must not be a file or folder the release lists",
+            ));
+        }
+        Ok(path)
+    })
+}
+
 /// `https` (the catalog's rule) on one of [`HEADER_IMAGE_HOSTS`].
 fn header_image(field: &str, url: String) -> Result<String, CatalogError> {
     let (url, host) = check::https_host(field, url)?;
@@ -739,6 +779,7 @@ impl RawManifest {
         let inventory =
             ExpectedInventory::new(files, empty_dirs).map_err(CatalogError::Inventory)?;
         let files = inventory.files();
+        let retired_files = retired_files(self.retired_files, &inventory)?;
 
         let (archive, packs) = if schema4 {
             let packs = packs(self.packs.flatten(), files, &pack_of)?;
@@ -942,6 +983,7 @@ impl RawManifest {
             previous_defaults,
             compatibility,
             saves,
+            retired_files,
         })
     }
 }

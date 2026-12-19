@@ -634,6 +634,86 @@ fn repair_restores_release_owned_files_only_and_keeps_player_files() {
     assert_no_scratch(&root);
 }
 
+const STRAY_DLL: &str = "d2rloader/plugins/Controller QOL Updates.dll";
+const STRAY_TOML: &str = "d2rloader/controller-qol-updates.toml";
+
+/// BRODIABLO/Diablo#1226: files the release lists in `retired_files` leave the live
+/// root for the labelled backup on install, update and repair, whatever bytes they
+/// hold; other unknown files stay, and a retired path that is absent changes nothing.
+#[test]
+fn install_update_and_repair_move_retired_files_to_the_labelled_backup() {
+    for kind in [Install, Update, Repair] {
+        let rig = Rig::new();
+        let (r, mut m, installed) = match kind {
+            Install => {
+                let (r1, m1) = rig.served(PD2R_1);
+                rig.game.product_root(&r1);
+                (r1, m1, None)
+            }
+            Update => {
+                let (_, m1) = install_1(&rig);
+                let (r2, m2) = rig.served(PD2R_2);
+                (r2, m2, Some(m1))
+            }
+            _ => {
+                let (r1, m1) = install_1(&rig);
+                (r1, m1.clone(), Some(m1))
+            }
+        };
+        m.retired_files = vec![rel(STRAY_DLL), rel(STRAY_TOML), rel("never/there.dll")];
+        let root = product_root(&rig, &m);
+        for (p, bytes) in [(STRAY_DLL, b"stray dll".as_slice()), (STRAY_TOML, b"[x]")] {
+            fs::create_dir_all(root.join(p).parent().unwrap()).unwrap();
+            fs::write(root.join(p), bytes).unwrap();
+        }
+        let plugin = add_unknown_plugin(&root);
+        let save = add_save(&root);
+
+        let req = rig.request(kind, &r, &m, installed.as_ref());
+        let insp = ops::inspect(&rig.env(&NoFaults), &req).unwrap();
+        assert_eq!(insp.retired, [rel(STRAY_DLL), rel(STRAY_TOML)], "{kind:?}");
+        let report = rig.run(&req).unwrap();
+
+        let want = with_file(release_tree(&r), UNKNOWN_PLUGIN, &plugin);
+        assert_eq!(tree(&root), with_file(want, SAVE, &save), "{kind:?}");
+        let [backup] = &report.clean_install_backups[..] else {
+            panic!(
+                "{kind:?}: one labelled backup: {:?}",
+                report.clean_install_backups
+            );
+        };
+        let kept = tree(backup);
+        assert_eq!(
+            kept.get(STRAY_DLL),
+            Some(&Some(b"stray dll".to_vec())),
+            "{kind:?}"
+        );
+        assert_eq!(
+            kept.get(STRAY_TOML),
+            Some(&Some(b"[x]".to_vec())),
+            "{kind:?}"
+        );
+        assert!(!kept.contains_key(UNKNOWN_PLUGIN), "{kind:?}");
+        // Beside the root: only the lock and this run's backup, no scratch.
+        let beside: Vec<String> = fs::read_dir(root.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("PD2R.") && !n.ends_with(".resurrected-lock"))
+            .collect();
+        assert_eq!(
+            beside,
+            [backup.file_name().unwrap().to_str().unwrap().to_owned()],
+            "{kind:?}"
+        );
+
+        // Again: nothing left to retire, no new backup.
+        if kind == Repair {
+            let again = rig.run(&rig.request(Repair, &r, &m, Some(&m))).unwrap();
+            assert_eq!(again.clean_install_backups.len(), 1);
+        }
+    }
+}
+
 #[test]
 fn repair_and_uninstall_refuse_a_record_from_another_d2r_location() {
     let rig = Rig::new();

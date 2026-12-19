@@ -62,6 +62,7 @@ pub struct Plan {
     pub to_backup: Vec<RelativePath>,
     /// Uninstall: managed files whose bytes differ from the release, moved `L` -> `K`
     /// (the labelled backup) instead of `B`, so the player can still get them back.
+    /// Install, update and repair: the release's retired files (BRODIABLO/Diablo#1226).
     #[serde(default)]
     pub to_keep: Vec<RelativePath>,
     /// Entries moved `S` -> `L`. Ignored by clean install, which moves `S` whole.
@@ -315,7 +316,7 @@ impl Tx<'_> {
                         .collect::<Result<_, _>>()?;
                     prune.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
                     entries.extend(prune.into_iter().map(|path| Entry::RemoveDir { path }));
-                } else if plan.kind == OperationKind::Uninstall {
+                } else if p.clean_backup.is_some() {
                     // Rolled back: the changed files are home again, so `K` is empty dirs.
                     entries.extend(
                         p.clean_backup
@@ -523,7 +524,7 @@ pub fn run(
     }
     let mut paths = Paths::for_root(root);
     if plan.kind == OperationKind::CleanInstall
-        || (plan.kind == OperationKind::Uninstall && !plan.to_keep.is_empty())
+        || (plan.kind != OperationKind::Adopt && !plan.to_keep.is_empty())
     {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
