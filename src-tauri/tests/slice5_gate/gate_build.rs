@@ -187,3 +187,35 @@ fn the_installer_is_per_user_with_embedded_webview2_bootstrapper_and_bundled_7zi
         assert!(!manifest.contains(word));
     }
 }
+
+/// The draft job uploads the installer the build produced (named from
+/// `productName`, "pd2rX Launcher"), not an upstream name, and says so in its title (#1305).
+#[test]
+fn the_draft_release_uploads_the_installer_the_build_produced() {
+    let yml = read(".github/workflows/release.yml").replace("\r\n", "\n");
+    for word in ["Project-Resurrected", "Project Resurrected"] {
+        assert!(!yml.contains(word), "release.yml mentions {word}");
+    }
+    let conf = json("src-tauri/tauri.conf.json");
+    let product = conf["productName"].as_str().expect("productName");
+    assert!(
+        yml.contains(&format!("--title \"{product} $VERSION\"")),
+        "the release title is `{product} $VERSION`"
+    );
+    // The draft step never spells an installer file name out: it finds the one in release-assets.
+    let draft = yml
+        .lines()
+        .skip_while(|l| !l.contains("name: Create the draft release"))
+        .take_while(|l| !l.contains("echo \"::notice::Draft release created"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(draft.contains("gh release create"), "found the draft step");
+    assert!(
+        !draft.contains("x64-setup.exe\"") || draft.contains("release-assets/*_"),
+        "the draft step hard-codes an installer name"
+    );
+    assert!(
+        !draft.contains("release-assets/Project") && !draft.contains("release-assets/pd2rX"),
+        "the draft step hard-codes an installer name"
+    );
+}
