@@ -47,6 +47,8 @@ pub const FEED_SCHEMA_VERSION: u32 = 3;
 pub const MANIFEST_SCHEMA_VERSIONS: std::ops::RangeInclusive<u32> = 3..=4;
 
 #[cfg(test)]
+mod retired_files_tests;
+#[cfg(test)]
 mod save_format_tests;
 #[cfg(test)]
 mod tests;

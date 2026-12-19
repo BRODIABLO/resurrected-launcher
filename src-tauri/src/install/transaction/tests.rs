@@ -18,6 +18,11 @@ use crate::install::journal::journal_path;
 const SENTINEL: (&str, &str) = (DISPOSABLE_SENTINEL, "");
 const PLAYER_SAVE: (&str, &str) = ("save/hero.d2s", "player save");
 const UNKNOWN_PLUGIN: (&str, &str) = ("plugins/mine.dll", "player plugin");
+/// A stray file the release lists in `retired_files` (BRODIABLO/Diablo#1226).
+const RETIRED: (&str, &str) = (
+    "d2rloader/plugins/Controller QOL Updates.dll",
+    "stray plugin",
+);
 
 /// One operation on one disposable product root.
 #[derive(Clone)]
@@ -30,6 +35,8 @@ struct Case {
     /// What `LiveVerified` requires: `Some(bytes)` present, `None` absent.
     live: Vec<(&'static str, Option<&'static str>)>,
     to_backup: Vec<&'static str>,
+    /// Moved `L` -> `K`, the labelled backup, besides uninstall's changed files.
+    to_keep: Vec<&'static str>,
     to_live: Vec<&'static str>,
     carry_forward: Vec<&'static str>,
     prune_if_empty: Vec<&'static str>,
@@ -49,6 +56,7 @@ fn install_case() -> Case {
             ("data/a.txt", Some("new a")),
             ("data/new/c.txt", Some("new c")),
         ],
+        to_keep: vec![],
         to_backup: vec![],
         to_live: vec!["data/a.txt", "data/new/c.txt"],
         carry_forward: vec![],
@@ -84,6 +92,7 @@ fn update_case() -> Case {
             ("data/new/c.txt", Some("new c")),
             ("removed.txt", None),
         ],
+        to_keep: vec![],
         to_backup: vec!["data/a.txt", "removed.txt"],
         to_live: vec!["data/a.txt", "data/new/c.txt"],
         carry_forward: vec![],
@@ -101,6 +110,7 @@ fn repair_case() -> Case {
             ("data/a.txt", Some("old a")),
             ("data/b.txt", Some("same b")),
         ],
+        to_keep: vec![],
         to_backup: vec!["data/a.txt"],
         to_live: vec!["data/a.txt", "data/b.txt"],
         carry_forward: vec![],
@@ -120,6 +130,7 @@ fn uninstall_case() -> Case {
             ("removed.txt", None),
             PLAYER_SAVE_PRESENT,
         ],
+        to_keep: vec![],
         to_backup: vec!["data/a.txt", "data/b.txt", "removed.txt"],
         to_live: vec![],
         carry_forward: vec![],
@@ -141,12 +152,29 @@ fn clean_install_case() -> Case {
             PLAYER_SAVE_PRESENT,
             (DISPOSABLE_SENTINEL, Some("")),
         ],
+        to_keep: vec![],
         to_backup: vec![],
         to_live: vec![],
         carry_forward: vec![PLAYER_SAVE.0],
         prune_if_empty: vec![],
         record: RecordChange::Set(json!("new release")),
     }
+}
+
+/// `case` with a retired stray file in `L`, planned to move to the labelled backup.
+fn with_retired(mut case: Case) -> Case {
+    case.before.push(RETIRED);
+    case.to_keep.push(RETIRED.0);
+    case.live.push((RETIRED.0, None));
+    case
+}
+
+fn retired_cases() -> Vec<Case> {
+    vec![
+        with_retired(install_case()),
+        with_retired(update_case()),
+        with_retired(repair_case()),
+    ]
 }
 
 fn all_cases() -> Vec<Case> {
@@ -301,7 +329,7 @@ impl Fixture {
         Plan {
             kind: case.kind,
             to_backup: rels(&case.to_backup),
-            to_keep: Vec::new(),
+            to_keep: rels(&case.to_keep),
             to_live: rels(&case.to_live),
             carry_forward: rels(&case.carry_forward),
             prune_if_empty: rels(&case.prune_if_empty),
@@ -536,6 +564,53 @@ fn uninstall_recovery_crashed_and_rerun_recovers_whole() {
 #[test]
 fn clean_install_recovery_crashed_and_rerun_recovers_whole() {
     crash_recovery_at_every_point_then_rerun(clean_install_case());
+}
+
+#[test]
+fn retired_file_crash_at_every_boundary_recovers_whole() {
+    for case in retired_cases() {
+        crash_at_every_point_then_recover(case);
+    }
+}
+
+#[test]
+fn retired_file_recovery_crashed_and_rerun_recovers_whole() {
+    for case in retired_cases() {
+        crash_recovery_at_every_point_then_rerun(case);
+    }
+}
+
+#[test]
+fn retired_file_moves_to_the_labelled_backup_and_other_player_files_stay() {
+    for case in retired_cases() {
+        let fx = Fixture::new(&case);
+        fx.run(&case, &NoFaults).unwrap();
+        let snap = fx.snapshot();
+        assert!(
+            !snap.contains_key(&format!("PD2R/{}", RETIRED.0)),
+            "{:?}: the retired file is gone from the live root",
+            case.kind
+        );
+        assert_eq!(
+            snap.get(&format!("PD2R.clean-install-backup-N/{}", RETIRED.0)),
+            Some(&Some(RETIRED.1.as_bytes().to_vec())),
+            "{:?}: the retired file is in the backup",
+            case.kind
+        );
+        for kept in [PLAYER_SAVE, UNKNOWN_PLUGIN] {
+            assert!(
+                snap.contains_key(&format!("PD2R/{}", kept.0)),
+                "{:?}: {} stays",
+                case.kind,
+                kept.0
+            );
+        }
+        assert!(
+            !snap.keys().any(|k| k.starts_with("PD2R.resurrected-")),
+            "{:?} left scratch: {snap:#?}",
+            case.kind
+        );
+    }
 }
 
 #[test]

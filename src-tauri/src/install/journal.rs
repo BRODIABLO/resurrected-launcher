@@ -386,8 +386,7 @@ impl Journal {
         let mut want = Paths::for_root(root);
         want.clean_backup = journal.paths.clean_backup.clone();
         let clean = journal.kind == OperationKind::CleanInstall;
-        let keeps = clean
-            || (journal.kind == OperationKind::Uninstall && journal.paths.clean_backup.is_some());
+        let keeps = clean || journal.paths.clean_backup.is_some();
         if journal.paths != want || keeps != is_clean_backup_of(root, &want.clean_backup) {
             return Err(unreadable(
                 "its paths do not belong to this product root".into(),

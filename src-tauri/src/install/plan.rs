@@ -94,6 +94,9 @@ pub struct Inspection {
     /// Clean install: files that stay only in the labelled backup (unknown files,
     /// and edited defaults that fail a mandatory setting).
     pub backup_only: Vec<RelativePath>,
+    /// Install, update, repair: the release's `retired_files` found in the live
+    /// root, which the operation moves to the backup.
+    pub retired: Vec<RelativePath>,
     /// Clean install: the mandatory settings that an edited default in
     /// [`Self::backup_only`] fails, so the release's default goes live instead.
     /// Named to the player before they consent (#6 item 4, #134).
@@ -270,6 +273,7 @@ pub(crate) fn inspect(
         conflicts: Vec::new(),
         preserved: Vec::new(),
         backup_only: Vec::new(),
+        retired: Vec::new(),
         settings_reset: Vec::new(),
         kept: 0,
         save_breaking_notice: new.saves.incompatibility_notice.clone(),
@@ -438,6 +442,23 @@ pub(crate) fn inspect(
                     .map(|d| RelativePath::new(d.as_str()))
                     .collect::<Result<_, _>>()
                     .map_err(|e| invalid(format!("release dir: {e}")))?;
+            }
+        }
+        // The release's `retired_files` (BRODIABLO/Diablo#1226): files the launcher
+        // never installed (a stray plugin DLL) that must not stay active. Whatever
+        // bytes they hold, they go to the labelled backup beside the root (`to_keep`); a path an earlier release listed
+        // keeps the update rule above. Clean install already backs up the whole root.
+        if matches!(kind, Install | Update | Repair) {
+            for p in &new.retired_files {
+                let key = fold(p.as_str());
+                if !known.insert(key) {
+                    continue;
+                }
+                if let OnDisk::File(_) = files.on_disk(&under(root, p), p.as_str())? {
+                    plan.to_keep.push(p.clone());
+                    expect.push((p.to_string(), Want::Absent));
+                    insp.retired.push(p.clone());
+                }
             }
         }
         let secs = SystemTime::now()
