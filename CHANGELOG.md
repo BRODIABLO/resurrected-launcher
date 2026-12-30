@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.3
+
+The first pd2rX Launcher release.
+
+### Changed
+
+- The launcher is now pd2rX Launcher: it reads pd2rX's release feed, updates itself from pd2rX's releases and installs pd2rX. (BRODIABLO/Diablo#843)
+- The sidebar keeps only the GitHub link; the Discord and Ko-fi links are removed. (BRODIABLO/Diablo#843)
+
+### Fixed
+
+- A release can now name leftover files from an older manual install, such as a stray plugin DLL, and Install, Update and Repair move them to the backup folder next to the mod instead of leaving them active. (#4)
+
 ## 0.2.2
 
 Faster cold starts for Project Diablo 2: Resurrected.
