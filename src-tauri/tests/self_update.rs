@@ -446,7 +446,7 @@ fn tauri_conf_trusts_only_the_key_and_endpoint_from_86() {
     let updater = &conf["plugins"]["updater"];
     assert_eq!(
         updater["pubkey"],
-        "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4RUNGNTE4RDA0M0QyMzUKUldRMTBrUFFHUFhzdUZDei9uaFViN3NDUlVYc2JDM21xS2luL3BkYU1ZZ09zR2lBK2JkWHh5TUYK"
+        "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM0NTUwNzRGNUJEQ0U5OUYKUldTZjZkeGJUd2RWTk5VUktvMGFvdTJRU0RmRnpRYlJXcC82V09jN05kdGRkVC9CQTF6amZSOXYK"
     );
     assert_eq!(
         updater["endpoints"],
