@@ -86,7 +86,7 @@ describe("self-update flag", () => {
 
   it("off: nothing self-update-related renders, and Launcher shows only Settings' own rows", async () => {
     const user = userEvent.setup();
-    render(<App search="?fixture=ready&selfupdate=ready" dev />);
+    render(<App search="?fixture=ready&selfupdate=ready&account=signed_out" dev />);
     await screen.findByText(/Ready · alpha/);
     expect(within(notifications()).queryByText(/launcher/i)).toBeNull();
     expect((await screen.findByRole("button", { name: /^Account/ })).textContent).toBe("Account");

@@ -45,7 +45,7 @@ export function selectApi(search: string, dev: boolean, live = false): Selection
   const pick = <T extends string>(name: string, known: readonly T[]): T | undefined =>
     known.find((v) => v === params.get(name));
   const account: AccountFixture = {
-    account: pick("account", ACCOUNT_STATES),
+    account: pick("account", ACCOUNT_STATES) ?? "unavailable", // like every pd2rX build: no account service
     access: pick("access", ACCESS_STATES),
     league: pick("league", LEAGUE_STATES),
     cache: pick("cache", CACHE_STATES),

@@ -401,7 +401,7 @@ describe("product page", () => {
     await loaded();
     const title = screen.getByRole("heading", { level: 1 });
     expect(title.children).toHaveLength(2);
-    expect(screen.getByRole("img", { name: /The Warlock seated on a throne in official Diablo II: Resurrected artwork/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /A ruined cathedral under a full moon/ })).toBeTruthy();
   });
 
   it.skipIf(PRODUCTS.length < 2)("a product without a release: no tabs, ribbon and description; Follow opens the Discord", async () => {
@@ -622,7 +622,7 @@ describe("product page", () => {
     const { user } = mount("ready");
     await user.click(within(await loaded()).getByRole("tab", { name: "Patch Notes" }));
     const banner = (await screen.findAllByRole("img")).find((i) => i.classList.contains("notes-banner"));
-    expect(banner?.getAttribute("alt")).toMatch(/The Warlock seated on a throne/);
+    expect(banner?.getAttribute("alt")).toMatch(/A ruined cathedral under a full moon/);
     expect(banner?.getAttribute("src")).not.toMatch(/^(https?:)?\/\//);
   });
 
@@ -639,7 +639,7 @@ describe("product page", () => {
     await waitFor(() => expect(banner()?.getAttribute("src")).toBe(url));
     fireEvent.error(banner()!);
     await waitFor(() => expect(banner()?.getAttribute("src")).not.toMatch(/^(https?:)?\/\//));
-    expect(banner()?.getAttribute("alt")).toMatch(/The Warlock seated on a throne/);
+    expect(banner()?.getAttribute("alt")).toMatch(/A ruined cathedral under a full moon/);
   });
 
   it("each release: two-line title, summary, divider and tag · date", async () => {

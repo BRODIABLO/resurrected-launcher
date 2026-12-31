@@ -1,6 +1,7 @@
 @import "./ui/ui.css";
 @import "./shell/shell.css";
 @import "./product/product.css";
+@import "./pd2rx.css";
 
 /* Inter (OFL, src/ui/fonts/OFL-Inter.txt), the website's one family and the same file. */
 @font-face {
@@ -37,7 +38,7 @@ textarea,
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: Inter, system-ui, "Segoe UI", sans-serif;
+  font-family: Exocet, Inter, system-ui, "Segoe UI", sans-serif;
   overflow: hidden;
 }
 

@@ -48,6 +48,7 @@ The launcher's own:
 | `--raised` | `#1b1819` | cards and hovered sections in Settings |
 | `--veil` | `#0000009e` | the dimmed launcher behind Settings |
 
+- **Type (pd2rX)**: all text is in Exocet, the game's face, except file paths, code and the window signs. The fork's own sizes are in `src/pd2rx.css`; the Inter rules below are upstream's.
 - **Type**: Inter, the website's file, bundled in `src/ui/fonts` (OFL). Titles are weight 770 at −0.045em, section headings 730 at −0.036em, buttons 700. Everything is in sentence case. Text is at least 12px. Monospace (`Consolas`) is for file paths, file names and code; numbers that change use tabular figures. The extra lines in the logo lockups (PD2R's PROJECT, ERA OF DESTRUCTION, CLASSIC) are art.
 - **Corners**: 12px for panels, dialogs, menus, toasts and sidebar tiles; 8px for controls; 6px for rows inside them; pills for badges, switches and the hero label.
 - **Surfaces**: a neutral 1px `--line` border. Only what floats (menus, dialogs, toasts, a mark's name) has a shadow. Red means the main action, an error or a risk, never decoration.
@@ -259,7 +260,7 @@ Official D2R promotional art, © Blizzard Entertainment, **never presented as mo
 
 | Product | Image | Framing |
 | --- | --- | --- |
-| PD2R | Reign of the Warlock key art | `55% center`, cover |
+| pd2rX | Its own painting: a ruined cathedral under a full moon with Mendeln, Uber Diablo, Rathma and Lucion | `100% center`, cover |
 | EOD | Assassin and Druid art, 2048×863 ([#262](https://github.com/Project-Resurrected/resurrected-launcher/issues/262)) | `2% 0%`, `cover` |
 | Classic | The five original classes around the portal, set at 88% to the right of a 1660×1080 black canvas | `100% 45%`, cover |
 
