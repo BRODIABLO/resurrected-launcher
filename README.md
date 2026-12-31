@@ -17,14 +17,14 @@ Fork changes:
 
 - Release feed: `DEFAULT_FEED_URL` in `src-tauri/src/catalog/sync.rs` and `DEFAULT_NEWS_URL` in `src-tauri/src/app/news.rs` point at the `catalog` release of `BRODIABLO/resurrected-launcher`.
 - Launcher self-update: `plugins.updater.pubkey` and `plugins.updater.endpoints` in `src-tauri/tauri.conf.json` are the fork's own minisign public key and `https://github.com/BRODIABLO/resurrected-launcher/releases/latest/download/latest.json`. The private key stays outside every repository. `RELEASE_PAGE` in `src-tauri/src/app/selfupdate.rs` and the signed-artifact URL check in `src-tauri/tests/slice5_gate/signed_artifacts.rs` follow it.
-- Product id `pd2r` becomes `pd2rx`: `src/products.ts`, `src/products.json`, the product named in `src-tauri/src/app/game.rs`, and the frontend fixtures and tests. The hero art key stays `pd2r`.
+- Product id `pd2r` becomes `pd2rx`: `src/products.ts`, `src/products.json`, `DEFAULT_PRODUCT` in `src-tauri/src/contract/mod.rs` (which the tray and the D2R folder choice use instead of upstream's `STANDARD_PRODUCT`), the product named in `src-tauri/src/app/game.rs`, and the frontend fixtures and tests. The hero art key stays `pd2r`.
 - Names: the product is "pd2rX" and the launcher is "pd2rX Launcher" (`productName` in `tauri.conf.json`, `UMBRELLA_DISPLAY_NAME`, `src/shell/branding.ts`, `index.html`). The diagnostics header line no longer repeats the word "launcher".
 - Links: the About page and the sidebar GitHub icon open `https://github.com/BRODIABLO/resurrected-launcher`. `news/news.json` has no items yet.
-- Sidebar: the Discord and Ko-fi links are removed (they pointed at upstream's); only the GitHub link stays. The product page's "Follow for updates on Discord" button, for products without a page, is untouched.
+- Sidebar: the Discord and Ko-fi links are removed (they pointed at upstream's); only the GitHub link stays. The product page's "Follow for updates on Discord" button, for a product the feed has no release of, stays and opens Project Resurrected's server, so players can follow the main project.
 - One product: `src/products.ts` lists only pd2rX, not upstream's Era of Destruction and Resurrected Classic. Upstream tests that need a second product are skipped while the list has one.
 - No accounts or Alpha League: both need service settings that upstream passes at build time (`PROJECT_ACCOUNT_URL`, `PROJECT_ALPHA_SEASON`). The fork sets none, so the launcher shows only the Settings gear. Alpha League is also tied to the product id `pd2r`, so `src/product/alpha.ui.test.tsx` stays as upstream has it and is excluded in `vite.config.ts`.
 - Packed installs and read-ahead: upstream enables both only for the product id `pd2r`, so pd2rX installs as loose files.
-- Changelog: `CHANGELOG.md` and `changelog.d/` hold only this fork's entries, and the fork has its own version numbers.
+- Changelog: `CHANGELOG.md` and `changelog.d/` hold only this fork's entries, and the fork has its own version numbers. `docs/release/notes/` holds only this fork's notes too: delete the ones a sync brings in, or a pd2rX release with that version number would ship them.
 - Icons: the icons in `src-tauri/icons/` and the hero art stay upstream's (decision of 2026-12-09).
 - App identifier: `com.brodiablo.pd2rx.launcher` (`tauri.conf.json`, `PUBLIC_IDENTIFIER` in `src-tauri/src/app/private_stage.rs`, which the launcher checks at every start, their tests and `docs/specs/launcher-ui.md`), so this launcher's per-user data directory is separate from an upstream install's.
 - Debug feed override: a debug build (`cargo tauri dev`, `cargo test`) reads the environment variable `PD2RX_FEED_URL`, such as `http://127.0.0.1:8123/feed.json`, as its feed, and then the feed, manifest and archive URL checks and the downloader accept plain HTTP on exactly that `127.0.0.1:<port>` origin, nothing else. It exists for local live checks and is compiled out of release builds (`#[cfg(debug_assertions)]`).
@@ -67,7 +67,7 @@ Download `pd2rX-Launcher_<version>_x64-setup.exe` from the [Releases page](https
 ## Updates
 
 - The launcher updates itself.
-- Back up your saves before you update. Use Settings → Folders and plugins → Open folder.
+- Back up your saves before you update. Use Settings → pd2rX → pd2rX saves → Open folder.
 - A new game version can still reject or change saves. Going back to an older version does not restore them.
 
 ## Troubleshooting
