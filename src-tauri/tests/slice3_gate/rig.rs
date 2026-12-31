@@ -161,9 +161,6 @@ impl Desktop for GateDesktop {
     fn pick_folder(&self) -> Option<PathBuf> {
         self.pick.lock().unwrap().clone()
     }
-    fn open_loader_download_page(&self) -> std::io::Result<()> {
-        Ok(())
-    }
     fn open_link(&self, _: &str) -> std::io::Result<()> {
         Ok(())
     }

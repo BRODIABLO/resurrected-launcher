@@ -39,6 +39,17 @@ export function createLiveApi() {
     openCommunityPage: ipc.openCommunityPage,
     openSocialLink: ipc.openSocialLink,
 
+    getAccountStatus: ipc.getAccountStatus,
+    signIn: ipc.signIn,
+    cancelSignIn: ipc.cancelSignIn,
+    signOut: ipc.signOut,
+    getAlphaAccess: ipc.getAlphaAccess,
+    getAlphaChallenges: ipc.getAlphaChallenges,
+
+    getAlphaLeagueStatus: ipc.getAlphaLeagueStatus,
+    playAlpha: ipc.playAlpha,
+    updateAlpha: ipc.updateAlpha,
+
     onStateChanged: ipc.onStateChanged,
     onProgress: ipc.onProgress,
     onOutcome: ipc.onOutcome,

@@ -21,7 +21,7 @@ use resurrected_launcher_lib::app::{
 use resurrected_launcher_lib::catalog::{GameBuild, Platform, ReleaseManifest};
 use resurrected_launcher_lib::contract::{
     ErrorCode, GameLocation, LauncherError, OperationKind, Phase, ProductId, ProgressEvent,
-    Readiness, RelativePath, RunningGame, Versioned, CONTRACT_VERSION, LOADER_DOWNLOAD_PAGE,
+    Readiness, RelativePath, RunningGame, Versioned, CONTRACT_VERSION, LOADER_1_3_1_PAGE,
 };
 use resurrected_launcher_lib::game::GameHost;
 use resurrected_launcher_lib::install::download::Downloader;
@@ -145,13 +145,13 @@ impl GameHost for FakeGame {
     }
     fn product_version(&self, file: &Path) -> std::io::Result<Option<String>> {
         let name = file.file_name().unwrap().to_string_lossy();
-        Ok(file.is_file().then(|| {
-            if name == "D2R.exe" {
-                "3.3.fixture"
-            } else {
-                LOADER
-            }
-            .to_owned()
+        // A loader file's version is what follows its first space, if anything does.
+        let version = fs::read_to_string(file)
+            .ok()
+            .and_then(|s| Some(s.split_once(' ')?.1.to_owned()));
+        Ok(file.is_file().then(|| match &*name {
+            "D2R.exe" => "3.3.fixture".to_owned(),
+            _ => version.unwrap_or_else(|| LOADER.to_owned()),
         }))
     }
     fn spawn(&self, exe: &Path, args: &[String], cwd: &Path) -> std::io::Result<u32> {
@@ -170,7 +170,7 @@ impl GameHost for FakeGame {
 #[derive(Clone, Default)]
 struct FakeDesktop {
     pick: Arc<Mutex<Option<PathBuf>>>,
-    opened: Arc<AtomicUsize>,
+    opened: Arc<Mutex<Vec<String>>>,
     /// Every folder opened in "Explorer".
     folders: Arc<Mutex<Vec<PathBuf>>>,
     /// Every file shown in its folder.
@@ -186,11 +186,8 @@ impl Desktop for FakeDesktop {
     fn pick_folder(&self) -> Option<PathBuf> {
         self.pick.lock().unwrap().clone()
     }
-    fn open_loader_download_page(&self) -> std::io::Result<()> {
-        self.opened.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-    fn open_link(&self, _: &str) -> std::io::Result<()> {
+    fn open_link(&self, url: &str) -> std::io::Result<()> {
+        self.opened.lock().unwrap().push(url.to_owned());
         Ok(())
     }
     fn open_folder(&self, dir: &Path) -> std::io::Result<()> {
@@ -882,7 +879,7 @@ fn a_running_game_refuses_play_operations_recovery_and_location_changes() {
     let recover = rig.invoke("recover_product", json!({ "product_id": "pd2r" }));
     assert_eq!(code(recover.unwrap_err()), "game_running");
     *rig.desktop.pick.lock().unwrap() = Some(rig.game.d2r().to_owned());
-    let choose = rig.invoke("choose_game_location", json!({}));
+    let choose = rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }));
     assert_eq!(code(choose.unwrap_err()), "game_running");
     assert_eq!(rig.state().running, None);
 
@@ -967,7 +964,7 @@ fn play_is_refused_while_an_operation_runs() {
     let insp = rig.inspect("update", json!({})).unwrap();
     rig.start("update", json!({}), &insp.token).unwrap();
     assert_eq!(code(rig.play().unwrap_err()), "operation_in_progress");
-    let choose = rig.invoke("choose_game_location", json!({}));
+    let choose = rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }));
     assert_eq!(code(choose.unwrap_err()), "operation_in_progress");
     assert_eq!(rig.outcome()["status"], "succeeded");
     assert!(rig.host.spawned.lock().unwrap().is_empty());
@@ -986,10 +983,11 @@ fn loader_readiness_carries_guidance_from_the_assessed_manifest() {
     let guidance = state.loader_guidance.unwrap();
     assert_eq!(guidance.found, None);
     assert_eq!(guidance.allowed, r1.manifest.compatibility.loader_versions);
-    assert_eq!(guidance.download_page, LOADER_DOWNLOAD_PAGE);
+    assert_eq!(guidance.download_page, LOADER_1_3_1_PAGE);
 
-    rig.invoke("open_loader_download_page", json!({})).unwrap();
-    assert_eq!(rig.desktop.opened.load(Ordering::SeqCst), 1);
+    rig.invoke("open_loader_download_page", json!({ "product_id": "pd2r" }))
+        .unwrap();
+    assert_eq!(*rig.desktop.opened.lock().unwrap(), [LOADER_1_3_1_PAGE]);
     // "Check again" after the player installs the loader.
     fs::write(rig.game.d2r().join("D2RCore.dll"), b"core").unwrap();
     let state = rig.state();
@@ -1001,7 +999,7 @@ fn loader_readiness_carries_guidance_from_the_assessed_manifest() {
 fn choose_game_location_remembers_only_a_valid_picked_folder() {
     let rig = Rig::new();
     rig.publish(PD2R_1);
-    let choose = || rig.invoke("choose_game_location", json!({}));
+    let choose = || rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }));
     // Cancelled picker: nothing changes.
     assert_eq!(data::<Option<GameLocation>>(choose().unwrap()), None);
 
@@ -1014,9 +1012,13 @@ fn choose_game_location_remembers_only_a_valid_picked_folder() {
     let chosen: Option<GameLocation> = data(choose().unwrap());
     assert_eq!(chosen.unwrap().path, other.path());
     assert_eq!(rig.state().location.unwrap().location.path, other.path());
-    let detected: Vec<GameLocation> = data(rig.invoke("detect_game_locations", json!({})).unwrap());
-    assert_eq!(detected.len(), 1);
-    assert_eq!(detected[0].path, other.path());
+    let detected: Vec<GameLocation> = data(
+        rig.invoke("detect_game_locations", json!({ "product_id": "pd2r" }))
+            .unwrap(),
+    );
+    // This product's folder first, then the one the other products still use.
+    let paths: Vec<_> = detected.iter().map(|l| l.path.as_path()).collect();
+    assert_eq!(paths, [other.path(), rig.game.d2r()]);
 }
 
 /// #123: Settings and the product page each hold their own copy of product
@@ -1027,7 +1029,7 @@ fn a_location_change_emits_product_state_changed() {
     let rig = Rig::new();
     rig.publish(PD2R_1);
     let quiet = |what: &str| assert!(rig.states.try_recv().is_err(), "{what} emitted");
-    let choose = || rig.invoke("choose_game_location", json!({}));
+    let choose = || rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }));
 
     choose().unwrap();
     quiet("a cancelled picker");
@@ -1041,12 +1043,19 @@ fn a_location_change_emits_product_state_changed() {
     rig.state_event();
     quiet("a second event for one choice");
 
-    rig.invoke("detect_game_locations", json!({})).unwrap();
-    rig.invoke("select_game_location", json!({ "index": 0 }))
+    rig.invoke("detect_game_locations", json!({ "product_id": "pd2r" }))
         .unwrap();
+    rig.invoke(
+        "select_game_location",
+        json!({ "product_id": "pd2r", "index": 0 }),
+    )
+    .unwrap();
     rig.state_event();
-    rig.invoke("select_game_location", json!({ "index": 9 }))
-        .unwrap_err();
+    rig.invoke(
+        "select_game_location",
+        json!({ "product_id": "pd2r", "index": 9 }),
+    )
+    .unwrap_err();
     quiet("an out-of-range selection");
 }
 
@@ -1065,7 +1074,9 @@ fn choose_game_location_refuses_a_junctioned_root() {
         .unwrap();
     assert!(made.status.success(), "{made:?}");
     *rig.desktop.pick.lock().unwrap() = Some(link);
-    let err = rig.invoke("choose_game_location", json!({})).unwrap_err();
+    let err = rig
+        .invoke("choose_game_location", json!({ "product_id": "pd2r" }))
+        .unwrap_err();
     assert_eq!(code(err), "d2r_not_found");
     assert_eq!(rig.state().location.unwrap().location.path, rig.game.d2r());
 }
@@ -1114,11 +1125,57 @@ fn offline_with_no_catalog_reports_nothing_to_offer() {
     });
 }
 
+// #320: PD2R 0.6.0-alpha pins 1.4.0-beta, which only its GitHub release page offers.
+#[test]
+fn get_d2rloader_opens_the_pinned_release_page() {
+    let rig = Rig::new();
+    let r1 = rig.publish_with(PD2R_1, |m| {
+        m.compatibility.loader_versions = vec!["1.4.0-beta".into()];
+        m.compatibility.loader_builds.clear();
+    });
+    rig.game.product_root(&r1);
+    rig.start_up();
+    fs::remove_file(rig.game.d2r().join("D2RCore.dll")).unwrap();
+    let page = "https://github.com/D2RLoader/D2RLoader/releases/tag/v1.4.0-beta";
+    assert_eq!(rig.state().loader_guidance.unwrap().download_page, page);
+    rig.invoke("open_loader_download_page", json!({ "product_id": "pd2r" }))
+        .unwrap();
+    assert_eq!(*rig.desktop.opened.lock().unwrap(), [page]);
+}
+
+// EOD and Classic pin 1.3.1-beta, PD2R 1.4: each button follows its own product's release.
+#[test]
+fn get_d2rloader_opens_each_products_own_version() {
+    let rig = Rig::new();
+    let pin = |id: &'static str, version: &'static str| {
+        move |m: &mut ReleaseManifest| {
+            m.product_id = ProductId(id.into());
+            m.compatibility.loader_versions = vec![version.into()];
+            m.compatibility.loader_builds.clear();
+        }
+    };
+    rig.publish_with(PD2R_1, pin("pd2r", "1.4.0-beta"));
+    rig.publish_with(FOREVER_1, pin("project-09", "1.3.1-beta"));
+    rig.publish_with(FOREVER_1, pin("project-classic", "1.3.1-beta"));
+    rig.start_up();
+    let old = "https://www.nexusmods.com/diablo2resurrected/mods/1119?tab=files&file_id=6442";
+    let new = "https://github.com/D2RLoader/D2RLoader/releases/tag/v1.4.0-beta";
+    for (product, page) in [("project-09", old), ("project-classic", old), ("pd2r", new)] {
+        rig.invoke(
+            "open_loader_download_page",
+            json!({ "product_id": product }),
+        )
+        .unwrap();
+        let opened = rig.desktop.opened.lock().unwrap().last().cloned();
+        assert_eq!(opened.as_deref(), Some(page), "{product}");
+    }
+}
+
 #[test]
 fn game_commands_take_no_paths_or_urls() {
     let rig = Rig::new();
     rig.publish(PD2R_1);
-    let picked = json!({ "path": "C:/Windows" });
+    let picked = json!({ "product_id": "pd2r", "path": "C:/Windows" });
     // Extra arguments are ignored by Tauri; the picker still decides.
     assert_eq!(
         data::<Option<GameLocation>>(rig.invoke("choose_game_location", picked).unwrap()),
@@ -1126,10 +1183,10 @@ fn game_commands_take_no_paths_or_urls() {
     );
     rig.invoke(
         "open_loader_download_page",
-        json!({ "url": "https://evil.example" }),
+        json!({ "product_id": "pd2r", "url": "https://evil.example" }),
     )
     .unwrap();
-    assert_eq!(rig.desktop.opened.load(Ordering::SeqCst), 1);
+    assert_eq!(*rig.desktop.opened.lock().unwrap(), [LOADER_1_3_1_PAGE]);
     assert_eq!(rig.state().location.unwrap().location.path, rig.game.d2r());
 }
 
@@ -1174,7 +1231,7 @@ fn play_and_location_changes_wait_for_a_running_recovery() {
     entered.recv_timeout(Duration::from_secs(20)).unwrap();
     // Recovery holds its reservation: nothing else may start under the root.
     assert_eq!(code(rig.play().unwrap_err()), "operation_in_progress");
-    let choose = rig.invoke("choose_game_location", json!({}));
+    let choose = rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }));
     assert_eq!(code(choose.unwrap_err()), "operation_in_progress");
     let again = rig.invoke("recover_product", json!({ "product_id": "pd2r" }));
     assert_eq!(code(again.unwrap_err()), "operation_in_progress");
@@ -1222,7 +1279,7 @@ fn a_game_started_while_an_operation_resolves_its_root_refuses_the_start() {
         std::thread::spawn(move || tx.send(invoke(&webview, cmd, body)).unwrap());
         rx
     };
-    let choose = attempt("choose_game_location", json!({}));
+    let choose = attempt("choose_game_location", json!({ "product_id": "pd2r" }));
     let play = attempt("play_product", json!({ "product_id": "pd2r" }));
     for refused in [choose, play] {
         let reply = refused
@@ -1317,66 +1374,23 @@ fn strings(v: &Value) -> Vec<String> {
     serde_json::from_value(v.clone()).unwrap()
 }
 
-/// #215: `Launcher::resolve` passes `Releases::earlier` as the history for an
-/// update and a clean install over an installed release, so a skipped
-/// save-breaking release counts even when the target is not itself flagged. The
-/// `FixtureReleases` double returns every published manifest; the real lookup of
-/// cached manifests is covered by `operations::tests::earlier_lists_other_valid_cached_manifests_of_the_product`.
+/// #350: the commands neither warn about nor gate a save-breaking release.
 #[test]
-fn resolve_passes_the_release_history_to_the_save_break_check() {
-    let rig = Rig::new();
-    rig.install(PD2R_1);
-    rig.publish_with(PD2R_2, |m| {
-        m.release_date = "2099-01-02".into();
-        m.saves.incompatibility_notice = Some("Saves break.".into());
-    });
-    let r3 = rig.publish_with(PD2R_3, |m| {
-        m.release_date = "2099-01-03".into();
-        m.saves.incompatibility_notice = None;
-    });
-    for kind in ["update", "clean_install"] {
-        let insp = rig.inspect(kind, json!({})).unwrap();
-        assert!(!insp.release.save_breaking, "{kind}");
-        assert!(insp.breaks_saves, "{kind} must see the skipped release");
-    }
-
-    // The backend refuses the unacknowledged start and goes ahead with it.
-    let insp = rig.inspect("update", json!({})).unwrap();
-    rig.start("update", json!({}), &insp.token).unwrap();
-    let refused = rig.outcome();
-    assert_eq!(refused["error"]["code"], "save_breaking_not_acknowledged");
-    assert_eq!(rig.state().installed.unwrap().release_id, PD2R_1);
-    let ack = json!({ "acknowledge_save_breaking": true });
-    assert_eq!(rig.run("update", ack)["status"], "succeeded");
-    assert_eq!(rig.state().installed.unwrap().release_id, r3.release_id());
-}
-
-#[test]
-fn update_command_needs_acknowledgement_only_for_a_save_breaking_release() {
+fn update_command_runs_a_save_breaking_release_without_acknowledgement() {
     let rig = Rig::new();
     let root = rig.install(PD2R_1);
     let edited = edit_loot_filter(&root);
     rig.publish(PD2R_2);
-    let insp = rig.inspect("update", json!({})).unwrap();
-    assert_eq!(insp.save_breaking_notice, None);
     let outcome = rig.run("update", json!({}));
     assert_eq!(outcome["status"], "succeeded", "{outcome}");
     assert_eq!(strings(&outcome["report"]["preserved"]), [LOOT_FILTER]);
     assert_eq!(fs::read(root.join(LOOT_FILTER)).unwrap(), edited);
-    assert_eq!(rig.state().installed.unwrap().release_id, PD2R_2);
 
-    let r3 = rig.publish(PD2R_3);
-    let insp = rig.inspect("update", json!({})).unwrap();
-    assert!(insp.save_breaking_notice.is_some());
-    assert!(insp.release.save_breaking);
-    rig.start("update", json!({}), &insp.token).unwrap();
-    let refused = rig.outcome();
-    assert_eq!(refused["error"]["code"], "save_breaking_not_acknowledged");
-    assert_eq!(rig.state().installed.unwrap().release_id, PD2R_2);
-    assert!(rig.server.hits().iter().all(|h| *h != r3.archive_path()));
-
-    let ack = json!({ "acknowledge_save_breaking": true });
-    let outcome = rig.run("update", ack);
+    rig.publish(PD2R_3);
+    let insp = serde_json::to_value(rig.inspect("update", json!({})).unwrap()).unwrap();
+    assert!(insp.get("breaks_saves").is_none() && insp.get("save_breaking_notice").is_none());
+    assert!(insp["release"].get("save_breaking").is_none());
+    let outcome = rig.run("update", json!({}));
     assert_eq!(outcome["status"], "succeeded", "{outcome}");
     assert_eq!(rig.state().installed.unwrap().release_id, PD2R_3);
 }
@@ -1515,17 +1529,30 @@ fn uninstall_command_reports_the_files_it_left() {
 #[test]
 fn select_game_location_picks_from_the_last_detection() {
     let rig = Rig::new();
-    let select = |i: usize| rig.invoke("select_game_location", json!({ "index": i }));
+    let select = |i: usize| {
+        rig.invoke(
+            "select_game_location",
+            json!({ "product_id": "pd2r", "index": i }),
+        )
+    };
     assert_eq!(code(select(0).unwrap_err()), "invalid_request");
 
-    let detected: Vec<LocationView> = data(rig.invoke("detect_game_locations", json!({})).unwrap());
+    let detected: Vec<LocationView> = data(
+        rig.invoke("detect_game_locations", json!({ "product_id": "pd2r" }))
+            .unwrap(),
+    );
     assert_eq!(detected.len(), 1);
     assert!(detected[0].installed_products.is_empty());
     rig.install(PD2R_1);
-    let detected: Vec<LocationView> = data(rig.invoke("detect_game_locations", json!({})).unwrap());
+    let detected: Vec<LocationView> = data(
+        rig.invoke("detect_game_locations", json!({ "product_id": "pd2r" }))
+            .unwrap(),
+    );
     assert_eq!(detected[0].installed_products, [ProductId("pd2r".into())]);
     // The wire shape is flat, like GameLocation plus the product list.
-    let raw = rig.invoke("detect_game_locations", json!({})).unwrap();
+    let raw = rig
+        .invoke("detect_game_locations", json!({ "product_id": "pd2r" }))
+        .unwrap();
     assert!(raw["data"][0]["path"].is_string());
     assert_eq!(raw["data"][0]["installed_products"], json!(["pd2r"]));
 
@@ -1537,6 +1564,107 @@ fn select_game_location_picks_from_the_last_detection() {
         .spawn(&rig.game.d2r().join("D2R.exe"), &[], rig.game.d2r())
         .unwrap();
     assert_eq!(code(select(0).unwrap_err()), "game_running");
+}
+
+/// PD2R and a sibling that needs an older D2RLoader: each has its own D2R folder, so
+/// installing, playing, moving and uninstalling one leaves the other as it was.
+#[test]
+fn products_with_different_loaders_live_in_their_own_d2r_folders() {
+    const SIBLING: &str = "project-forever";
+    let rig = Rig::new();
+    let sibling = json!({ "product_id": SIBLING });
+    let state = |product: &str| -> ProductState {
+        let id = json!({ "product_id": product });
+        data(rig.invoke("get_product_state", id).unwrap())
+    };
+    let loader = |version: &str| {
+        let version = version.to_owned();
+        move |m: &mut ReleaseManifest| {
+            m.compatibility.loader_versions = vec![version];
+            m.compatibility.loader_builds.clear();
+        }
+    };
+    for file in ["D2RLoader.exe", "D2RCore.dll"] {
+        fs::write(rig.game.d2r().join(file), b"loader 1.4.0-beta").unwrap();
+    }
+    let pd2r = rig.publish_with(PD2R_1, loader("1.4.0-beta"));
+    let other = rig.publish_with(FOREVER_1, loader(LOADER));
+    rig.game.product_root(&pd2r);
+    rig.start_up();
+    assert_eq!(rig.run("install", json!({}))["status"], "succeeded");
+    assert_eq!(rig.state().readiness, Readiness::Ready);
+
+    // In PD2R's folder the sibling must not send the player off to replace its loader.
+    let s = state(SIBLING);
+    assert!(matches!(s.readiness, Readiness::LoaderUnsupported { .. }));
+    let guidance = s.loader_guidance.unwrap();
+    assert_eq!(guidance.needed_by, [ProductId("pd2r".into())]);
+
+    let copy = DisposableGame::new();
+    fake_game_files(copy.d2r());
+    copy.product_root(&other);
+    *rig.desktop.pick.lock().unwrap() = Some(copy.d2r().to_owned());
+    rig.invoke("choose_game_location", sibling.clone()).unwrap();
+    assert_eq!(state(SIBLING).readiness, Readiness::NotInstalled);
+    assert_eq!(rig.state().location.unwrap().location.path, rig.game.d2r());
+    assert_eq!(rig.state().readiness, Readiness::Ready);
+
+    assert_eq!(rig.run("install", sibling.clone())["status"], "succeeded");
+    let other_root = copy.d2r().join(other.manifest.install_root.as_str());
+    assert!(other_root.is_dir());
+    assert!(!rig.root(&other).exists());
+
+    // Each Play starts its own mod from its own folder, and only that product runs.
+    rig.invoke("play_product", sibling.clone()).unwrap();
+    let spawned = rig.host.spawned.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(spawned.0, copy.d2r().join("D2RLoader.exe"));
+    assert_eq!(spawned.1, ["-mod", other.manifest.mod_folder()]);
+    let s = state(SIBLING);
+    assert!(matches!(s.readiness, Readiness::Running { .. }));
+    assert_eq!(s.running_product, Some(ProductId(SIBLING.into())));
+    assert_eq!(rig.state().readiness, Readiness::Ready);
+    // A sibling's game holds a launcher restart just as PD2R's does.
+    let launcher = rig.webview.state::<Arc<Launcher>>();
+    let held = launcher.begin_self_update_install().unwrap_err();
+    assert_eq!(held.code, ErrorCode::GameRunning);
+    rig.host.exit_all();
+    wait_until("the sibling's exit", || {
+        !matches!(state(SIBLING).readiness, Readiness::Running { .. })
+    });
+
+    // PD2R moves and comes back; the sibling never notices.
+    let third = tempfile::tempdir().unwrap();
+    fake_game_files(third.path());
+    let moved = |to: &Path| {
+        *rig.desktop.pick.lock().unwrap() = Some(to.to_owned());
+        rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }))
+            .unwrap();
+    };
+    moved(third.path());
+    assert!(rig.state().installed.is_none());
+    assert_eq!(state(SIBLING).location.unwrap().location.path, copy.d2r());
+    moved(rig.game.d2r());
+    assert_eq!(rig.state().readiness, Readiness::Ready);
+
+    assert_eq!(rig.run("uninstall", sibling)["status"], "succeeded");
+    assert!(state(SIBLING).installed.is_none());
+    assert_eq!(rig.state().installed.unwrap().release_id, PD2R_1);
+    for (rel, bytes) in &pd2r.payload {
+        assert_eq!(
+            &fs::read(rig.root(&pd2r).join(rel)).unwrap(),
+            bytes,
+            "{rel}"
+        );
+    }
+}
+
+#[test]
+fn a_location_is_remembered_only_for_a_known_product() {
+    let rig = Rig::new();
+    *rig.desktop.pick.lock().unwrap() = Some(rig.game.d2r().to_owned());
+    let choose = |id: &str| rig.invoke("choose_game_location", json!({ "product_id": id }));
+    assert_eq!(code(choose("nonsense").unwrap_err()), "invalid_request");
+    choose("project-classic").unwrap();
 }
 
 #[test]
@@ -1715,7 +1843,7 @@ fn open_folder_builds_each_path_natively_and_creates_missing_plugins_folders() {
     // The D2R root has no disposable sentinel, so the guard refuses to create it.
     let global = rig.game.d2r().join(r"d2rloader\plugins");
     assert_eq!(
-        code(open(Value::Null, "global_plugins").unwrap_err()),
+        code(open(json!("pd2r"), "global_plugins").unwrap_err()),
         "access_denied"
     );
     assert!(!global.exists());
@@ -1726,20 +1854,12 @@ fn open_folder_builds_each_path_natively_and_creates_missing_plugins_folders() {
         b"",
     )
     .unwrap();
-    assert!(open(Value::Null, "global_plugins").unwrap());
+    assert!(open(json!("pd2r"), "global_plugins").unwrap());
     assert!(global.is_dir());
 
     assert_eq!(
         *rig.desktop.folders.lock().unwrap(),
         [saves, root.clone(), plugins.clone(), plugins, global]
-    );
-    assert_eq!(
-        code(open(json!("pd2r"), "global_plugins").unwrap_err()),
-        "invalid_request"
-    );
-    assert_eq!(
-        code(open(Value::Null, "saves").unwrap_err()),
-        "invalid_request"
     );
     let path = json!({ "product_id": "pd2r", "folder": r"C:\Windows" });
     assert!(
@@ -1897,7 +2017,7 @@ fn nothing_starts_after_quit_is_accepted() {
     assert_eq!(code(rig.play().unwrap_err()), "operation_in_progress");
     let recover = rig.invoke("recover_product", json!({ "product_id": "pd2r" }));
     assert_eq!(code(recover.unwrap_err()), "operation_in_progress");
-    let choose = rig.invoke("choose_game_location", json!({}));
+    let choose = rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }));
     assert_eq!(code(choose.unwrap_err()), "operation_in_progress");
     assert!(rig.state().installed.is_none());
 }
@@ -2034,7 +2154,8 @@ fn old_install_records_are_stamped_only_where_the_product_folder_exists() {
     fake_game_files(b.path());
     let choose = |p: &Path| {
         *rig.desktop.pick.lock().unwrap() = Some(p.to_owned());
-        rig.invoke("choose_game_location", json!({})).unwrap();
+        rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }))
+            .unwrap();
     };
 
     // (a) startup stamps the selected location, where the folder is present.
@@ -2072,4 +2193,160 @@ fn a_record_only_update_inspection_needs_the_installed_file_record() {
     let err = rig.inspect("update", only).unwrap_err();
     assert_eq!(code(err), "invalid_request");
     assert_eq!(rig.run("update", json!({}))["status"], "succeeded");
+}
+
+/// A staged sibling release: `<STAGED_RELEASES>/<product id>/<which>/` holds its
+/// `release-manifest.json` and the archive that manifest names. Returns its files.
+fn stage(rig: &Rig, dir: &Path) -> ReleaseManifest {
+    let bytes = fs::read(dir.join("release-manifest.json")).unwrap();
+    let mut manifest = ReleaseManifest::parse(&bytes).unwrap();
+    let archive = manifest.archive.as_mut().unwrap();
+    let name = archive.url.rsplit('/').next().unwrap().to_owned();
+    let path = format!("/{}/{name}", manifest.release_id);
+    rig.server.route(&path, Reply::File(dir.join(name)));
+    archive.url = rig.server.url(&path);
+    rig.releases.0.lock().unwrap().push(Release {
+        manifest: manifest.clone(),
+        sha256: sha256(&bytes),
+    });
+    manifest
+}
+
+/// Every file under `dir` with its hash.
+fn hashes(dir: &Path) -> std::collections::BTreeMap<PathBuf, String> {
+    let (mut found, mut dirs) = (std::collections::BTreeMap::new(), vec![dir.to_owned()]);
+    while let Some(d) = dirs.pop() {
+        for e in fs::read_dir(d).unwrap().map(Result::unwrap) {
+            if e.file_type().unwrap().is_dir() {
+                dirs.push(e.path());
+            } else {
+                let hash = sha256(&fs::read(e.path()).unwrap());
+                found.insert(e.path(), format!("{hash:?}"));
+            }
+        }
+    }
+    found
+}
+
+/// The release gate for staged EOD and Classic packages. `STAGED_RELEASES` is a folder
+/// laid out as [`stage`] reads it, with `old` and `new` per product; `STAGED_D2R` is a
+/// D2R folder with the tested game build and D2RLoader 1.3.1, of which only
+/// `D2R.exe`, `D2RLoader.exe` and `D2RCore.dll` are copied. No game starts.
+#[test]
+#[ignore = "needs staged releases: set STAGED_RELEASES and STAGED_D2R"]
+fn staged_siblings_install_update_repair_play_and_uninstall_beside_pd2r() {
+    let var = |name: &str| PathBuf::from(std::env::var_os(name).expect(name));
+    let (staged, source) = (var("STAGED_RELEASES"), var("STAGED_D2R"));
+    let rig = Rig::new();
+    let pd2r = rig.install(PD2R_1);
+    rig.start_up();
+    let pd2r_files = hashes(rig.game.d2r());
+    let state = |product: &str| -> ProductState {
+        let id = json!({ "product_id": product });
+        data(rig.invoke("get_product_state", id).unwrap())
+    };
+
+    // Both share one second D2R folder: they need the same loader.
+    let copy = tempfile::tempdir().unwrap();
+    for file in ["D2R.exe", "D2RLoader.exe", "D2RCore.dll"] {
+        if source.join(file).is_file() {
+            fs::copy(source.join(file), copy.path().join(file)).unwrap();
+        }
+    }
+    *rig.desktop.pick.lock().unwrap() = Some(copy.path().to_owned());
+    let mut roots = Vec::new();
+    for product in ["project-09", "project-classic"] {
+        let id = json!({ "product_id": product });
+        rig.invoke("choose_game_location", id.clone()).unwrap();
+        let old = stage(&rig, &staged.join(product).join("old"));
+        let root = copy.path().join(old.install_root.as_str());
+        let neighbours: Vec<_> = roots.iter().map(|r: &PathBuf| hashes(r)).collect();
+        assert_eq!(rig.run("install", id.clone())["status"], "succeeded");
+        assert_eq!(state(product).readiness, Readiness::Ready, "{product}");
+
+        // Update: the player's settings and own plugin stay, a dropped file goes.
+        let settings = root.join("d2rloader/config/d2rloader.toml");
+        let edited = format!(
+            "{}\n# edited by the player\n",
+            fs::read_to_string(&settings).unwrap()
+        );
+        fs::write(&settings, &edited).unwrap();
+        let own = root.join("d2rloader/plugins/players-own.dll");
+        fs::write(&own, b"own").unwrap();
+        let new = stage(&rig, &staged.join(product).join("new"));
+        assert_ne!(new.release_id, old.release_id);
+        assert_eq!(rig.run("update", id.clone())["status"], "succeeded");
+        let s = state(product);
+        assert_eq!(s.installed.unwrap().release_id, new.release_id);
+        assert_eq!(s.readiness, Readiness::Ready, "{product}");
+
+        // Repair puts back a deleted and a damaged file.
+        let shipped: Vec<_> = new.inventory.files().iter().collect();
+        let (gone, damaged) = (
+            root.join(shipped[0].path.as_str()),
+            root.join(shipped.last().unwrap().path.as_str()),
+        );
+        fs::remove_file(&gone).unwrap();
+        fs::write(&damaged, b"damaged").unwrap();
+        assert_eq!(rig.run("repair", id.clone())["status"], "succeeded");
+        assert_eq!(fs::read_to_string(&settings).unwrap(), edited);
+        assert_eq!(fs::read(&own).unwrap(), b"own");
+        for f in shipped
+            .iter()
+            .filter(|f| root.join(f.path.as_str()) != settings)
+        {
+            let bytes = fs::read(root.join(f.path.as_str())).unwrap();
+            assert_eq!(sha256(&bytes), f.sha256, "{product} {}", f.path.as_str());
+        }
+        assert_eq!(
+            hashes(&root).len(),
+            shipped.len() + 1,
+            "{product}: only shipped files"
+        );
+
+        // Play starts this mod from this folder.
+        rig.invoke("play_product", id.clone()).unwrap();
+        let spawned = rig.host.spawned.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(spawned.0, copy.path().join("D2RLoader.exe"));
+        assert_eq!(spawned.1, ["-mod", new.mod_folder()]);
+        assert_eq!(
+            state(product).running_product,
+            Some(ProductId(product.into()))
+        );
+        assert_eq!(
+            rig.state().readiness,
+            Readiness::Ready,
+            "PD2R is another game"
+        );
+        rig.host.exit_all();
+        wait_until("the exit", || state(product).readiness == Readiness::Ready);
+
+        for (root, before) in roots.iter().zip(neighbours) {
+            assert_eq!(hashes(root), before, "{product} touched its neighbour");
+        }
+        roots.push(root);
+    }
+
+    // Another game build: neither starts.
+    let exe = copy.path().join("D2R.exe");
+    let tested = fs::read(&exe).unwrap();
+    let mut other = tested.clone();
+    let header = u32::from_le_bytes(other[0x3c..0x40].try_into().unwrap()) as usize;
+    other[header + 8] ^= 1;
+    fs::write(&exe, &other).unwrap();
+    for product in ["project-09", "project-classic"] {
+        let id = json!({ "product_id": product });
+        let refused = rig.invoke("play_product", id).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::GameBuildUnsupported, "{product}");
+    }
+    fs::write(&exe, &tested).unwrap();
+
+    let classic = hashes(&roots[1]);
+    let id = json!({ "product_id": "project-09" });
+    assert_eq!(rig.run("uninstall", id)["status"], "succeeded");
+    assert!(state("project-09").installed.is_none());
+    assert_eq!(hashes(&roots[1]), classic);
+    assert_eq!(state("project-classic").readiness, Readiness::Ready);
+    assert!(pd2r.is_dir());
+    assert_eq!(hashes(rig.game.d2r()), pd2r_files, "PD2R's folder changed");
 }

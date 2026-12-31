@@ -1,6 +1,6 @@
 # Release manifest schema 5 with per-pack file lists
 
-Proposed for [launcher #304](https://github.com/synpoox/resurrected-launcher/issues/304). Review and approve this contract before implementation. [Shared fixtures](../../fixtures/catalog/file-lists/README.md) define the byte-level examples for the launcher and toolkit.
+Proposed for [launcher #304](https://github.com/Project-Resurrected/resurrected-launcher/issues/304). Review and approve this contract before implementation. [Shared fixtures](../../fixtures/catalog/file-lists/README.md) define the byte-level examples for the launcher and toolkit.
 
 ## Wire format and compatibility
 

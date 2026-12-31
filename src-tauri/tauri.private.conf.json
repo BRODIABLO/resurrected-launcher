@@ -1,0 +1,6 @@
+{
+  "productName": "Project Resurrected Private",
+  "mainBinaryName": "resurrected-launcher-private",
+  "identifier": "com.projectd2r.launcher.private",
+  "bundle": { "createUpdaterArtifacts": false }
+}

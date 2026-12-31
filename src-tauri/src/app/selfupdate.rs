@@ -609,15 +609,15 @@ fn keep(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 impl Launcher {
     /// Restart to update's gate. Refused while an operation or recovery runs
-    /// (`OperationInProgress`) or a game runs under the selected D2R folder
+    /// (`OperationInProgress`) or a game runs under a product's D2R folder
     /// (`GameRunning`). Otherwise sets Quit's sticky flag under the operation lock,
     /// so no operation, recovery or Play starts while the installer takes over.
     pub fn begin_self_update_install(&self) -> Result<(), LauncherError> {
-        let d2r = locked(&self.state)?.preferences().d2r_location.clone();
+        let roots = locked(&self.state)?.preferences().locations();
         let mut running = self.running();
         running.refuse_any()?;
-        if let Some(d2r) = d2r {
-            self.refuse_if_game_running(&d2r)?;
+        for d2r in &roots {
+            self.refuse_if_game_running(d2r)?;
         }
         running.quitting = true;
         Ok(())
@@ -628,15 +628,17 @@ impl Launcher {
         self.running().quitting = false;
     }
 
-    /// Quit's hold on a ready update: a game runs under the selected D2R folder,
+    /// Quit's hold on a ready update: a game runs under a product's D2R folder,
     /// or the process list or state can't be read (fail closed).
     fn game_holds_self_update(&self) -> bool {
         let Ok(state) = locked(&self.state) else {
             return true;
         };
-        let d2r = state.preferences().d2r_location.clone();
+        let roots = state.preferences().locations();
         drop(state);
-        d2r.is_some_and(|d2r| self.refuse_if_game_running(&d2r).is_err())
+        roots
+            .iter()
+            .any(|d2r| self.refuse_if_game_running(d2r).is_err())
     }
 
     fn auto_download(&self) -> Result<bool, LauncherError> {

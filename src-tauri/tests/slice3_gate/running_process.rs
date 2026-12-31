@@ -54,7 +54,7 @@ fn a_fake_loader_under_the_root_blocks_every_operation() {
     assert_eq!(code(recover.unwrap_err()), "game_running");
     assert_eq!(code(rig.play().unwrap_err()), "game_running");
     rig.desktop.will_pick(&rig.d2r);
-    let choose = rig.invoke("choose_game_location", json!({}));
+    let choose = rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }));
     assert_eq!(code(choose.unwrap_err()), "game_running");
 
     assert!(rig.host.spawns().is_empty());

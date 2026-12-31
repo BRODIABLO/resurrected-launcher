@@ -55,7 +55,6 @@ export type ErrorCode =
   | "verification_failed"
   | "unsafe_archive_entry"
   | "inventory_mismatch"
-  | "save_breaking_not_acknowledged"
   | "clean_install_consent_required"
   | "mandatory_setting_conflict"
   | "cancelled"
@@ -65,7 +64,12 @@ export type ErrorCode =
   | "game_build_unsupported"
   | "loader_not_ready"
   | "product_not_installed"
-  | "launch_failed";
+  | "launch_failed"
+  | "account_unavailable"
+  | "not_signed_in"
+  | "sign_in_refused"
+  | "alpha_loader_settings"
+  | "alpha_season_closed";
 
 /**
  * Mirrors `contract::LauncherError`. Every command rejects with one, except a
@@ -80,7 +84,6 @@ export interface LauncherError {
 export interface OperationRequest {
   product_id: string;
   kind: OperationKind;
-  acknowledge_save_breaking?: boolean;
   consent_clean_install?: boolean;
   /** Inspection only: plan from the record of the installed files alone; refused without one (issue 300). */
   record_only?: boolean;
@@ -92,6 +95,7 @@ export interface InstalledRelease {
   release_id: string;
   display_version: string;
   manifest_sha256: string;
+  packed_archive?: { size: number; sha256: string };
   installed_at: number;
   verified: boolean;
   /** The D2R folder it was installed into; null for a record from an older launcher. */
@@ -102,7 +106,6 @@ export interface InstalledRelease {
 export interface ReleaseSummary {
   release_id: string;
   display_version: string;
-  save_breaking: boolean;
 }
 
 /** Mirrors `contract::GameLocation`. */
@@ -135,6 +138,8 @@ export interface LoaderGuidance {
   found: string | null;
   allowed: string[];
   download_page: string;
+  /** Other installed products in this D2R folder that need the loader found there. */
+  needed_by: string[];
 }
 
 /** Mirrors `contract::RunningGame`. */
@@ -173,6 +178,10 @@ export interface ProductState {
   startup_failed: { exit_code: number | null } | null;
   /** The installed release's folder is gone: Play is refused until Repair restores it. */
   mod_missing?: boolean;
+  /** Not installed, and the catalog offers no release of it yet. */
+  coming_soon?: boolean;
+  /** The product the launcher started in this D2R folder; null when it can't tell. */
+  running_product?: string | null;
 }
 
 /** Mirrors `app::ConflictView`. */
@@ -198,10 +207,6 @@ export interface Inspection {
    *  default goes live instead (issue 134). Always `type: "setting"`. */
   settings_reset: Conflict[];
   conflicts: Conflict[];
-  save_breaking_notice: string | null;
-  /** The target is save-breaking, or the update skips over a save-breaking release (installed vs
-   *  target save format). Acknowledge before starting (issue 213). */
-  breaks_saves: boolean;
   space_needed: number;
   /** Bytes the operation downloads: only the packs it needs for a pack release (issue 295). */
   download_bytes: number;
@@ -211,13 +216,16 @@ export interface Inspection {
 /** Mirrors `contract::Phase`. */
 export type Phase =
   | "planning"
+  | "reusing"
   | "downloading"
   | "extracting"
   | "verifying"
+  | "packing"
   | "activating"
   | "committing"
   | "cleaning_up"
-  | "recovering";
+  | "recovering"
+  | "launching";
 
 /** Mirrors `contract::ProgressEvent`, sent as `operation-progress`. */
 export interface ProgressEvent {
@@ -277,21 +285,21 @@ export async function recoverProduct(productId: string): Promise<Recovery> {
 
 // ---- D2R location, readiness, catalog and Play (#60). Mirror `app::game`. ----
 
-/** Valid D2R locations, the remembered one first. */
-export async function detectGameLocations(): Promise<GameLocation[]> {
-  return current(await invoke<Versioned<GameLocation[]>>("detect_game_locations"));
+/** Valid D2R locations, this product's first. */
+export async function detectGameLocations(productId: string): Promise<GameLocation[]> {
+  return current(await invoke<Versioned<GameLocation[]>>("detect_game_locations", { product_id: productId }));
 }
 
 /** Selects entry `index` of the latest detectGameLocations() reply, validated again.
  *  Refused with invalid_request if the index is out of range or nothing was detected,
  *  and with game_running while the game runs. */
-export async function selectGameLocation(index: number): Promise<GameLocation> {
-  return current(await invoke<Versioned<GameLocation>>("select_game_location", { index }));
+export async function selectGameLocation(productId: string, index: number): Promise<GameLocation> {
+  return current(await invoke<Versioned<GameLocation>>("select_game_location", { product_id: productId, index }));
 }
 
 /** Opens the native folder picker; null when the player cancels. Sends no path. */
-export async function chooseGameLocation(): Promise<GameLocation | null> {
-  return current(await invoke<Versioned<GameLocation | null>>("choose_game_location"));
+export async function chooseGameLocation(productId: string): Promise<GameLocation | null> {
+  return current(await invoke<Versioned<GameLocation | null>>("choose_game_location", { product_id: productId }));
 }
 
 /** Starts a background catalog refresh; `onStateChanged` fires when it ends. */
@@ -304,9 +312,9 @@ export async function playProduct(productId: string): Promise<RunningGame> {
   return current(await invoke<Versioned<RunningGame>>("play_product", { product_id: productId }));
 }
 
-/** Opens the official D2RLoader download page in the default browser. */
-export async function openLoaderDownloadPage(): Promise<void> {
-  await invoke("open_loader_download_page");
+/** Opens the official D2RLoader page for the version the product's release pins. */
+export async function openLoaderDownloadPage(productId: string): Promise<void> {
+  await invoke("open_loader_download_page", { product_id: productId });
 }
 
 /** `product-state-changed`: read `getProductState` again. */
@@ -350,10 +358,9 @@ export async function getReleaseNotes(productId: string): Promise<ReleaseNotes[]
 /** Mirrors `app::Folder`. */
 export type Folder = "saves" | "settings" | "product_plugins" | "global_plugins" | "clean_install_backup";
 
-/** Opens a folder in Explorer; pass `null` as the product for global plugins only.
- *  A missing plugins folder is created first; resolves `true` when this call
+/** Opens a folder in Explorer. A missing plugins folder is created first; resolves `true` when this call
  *  created it. Rejects with `access_denied` or `product_not_installed`. */
-export async function openFolder(productId: string | null, folder: Folder): Promise<boolean> {
+export async function openFolder(productId: string, folder: Folder): Promise<boolean> {
   return current(await invoke<Versioned<boolean>>("open_folder", { product_id: productId, folder }));
 }
 
@@ -416,12 +423,10 @@ export async function quitLauncher(): Promise<void> {
 
 /** Mirrors `contract::TrayRequest`. */
 export interface TrayRequest {
-  action: "save_breaking" | "show_what_happened" | "quit_while_busy";
+  action: "show_what_happened" | "quit_while_busy";
   product_id: string;
   /** Why a tray Play was refused (show_what_happened); null otherwise. */
   error: LauncherError | null;
-  /** The operation save_breaking asks for (install or update); absent otherwise. */
-  kind?: OperationKind;
 }
 
 /** Event "tray-request", Versioned like the others. */
@@ -518,8 +523,8 @@ export async function openProductPage(productId: string): Promise<void> {
   await invoke("open_product_page", { product_id: productId });
 }
 
-/** A sidebar social link, bundled in the launcher; the id picks the URL. */
-export type SocialLink = "github" | "discord" | "kofi";
+/** A sidebar social link or the website's account page (#437), bundled in the launcher; the id picks the URL. */
+export type SocialLink = "github" | "discord" | "kofi" | "account";
 export async function openSocialLink(link: SocialLink): Promise<void> {
   await invoke("open_social_link", { link });
 }
@@ -527,4 +532,157 @@ export async function openSocialLink(link: SocialLink): Promise<void> {
 /** The project Discord, bundled in the launcher. Takes nothing. */
 export async function openCommunityPage(): Promise<void> {
   await invoke("open_community_page");
+}
+
+// ---- Project account (#327). Mirror `account`; UI in `src/account` (#328). ----
+
+/** Mirrors `account::AccountStatus`. Never carries a token. "unavailable": this build has no account service. */
+export type AccountStatus =
+  | { state: "unavailable" }
+  | { state: "signed_out" }
+  | { state: "signing_in" }
+  | { state: "signed_in"; account_id: string; /** Discord name to show (#375), presentation only; absent when unusable. */ display_name?: string };
+
+/** Mirrors `account::AlphaAccess`, separate from sign-in. Anything but "eligible" denies Alpha. */
+export type AlphaAccess =
+  | { status: "signed_out" }
+  | { status: "eligible" }
+  | { status: "not_eligible" }
+  | { status: "unavailable"; retry_after: number | null };
+
+/** Local only, no network. */
+export async function getAccountStatus(): Promise<AccountStatus> {
+  return current(await invoke<Versioned<AccountStatus>>("get_account_status"));
+}
+
+/** Opens Discord in the system browser; resolves when sign-in finishes. Declined, cancelled and timed out reject with "cancelled". */
+export async function signIn(): Promise<AccountStatus> {
+  return current(await invoke<Versioned<AccountStatus>>("sign_in"));
+}
+
+/** Ends an open sign-in; false when none is open. */
+export async function cancelSignIn(): Promise<boolean> {
+  return current(await invoke<Versioned<boolean>>("cancel_sign_in"));
+}
+
+/** Signs this device out; other devices stay signed in. */
+export async function signOut(): Promise<AccountStatus> {
+  return current(await invoke<Versioned<AccountStatus>>("sign_out"));
+}
+
+/** The Alpha Tester role check. */
+export async function getAlphaAccess(): Promise<AlphaAccess> {
+  return current(await invoke<Versioned<AlphaAccess>>("get_alpha_access"));
+}
+
+// ---- Alpha League play (#329, connected in #330). Spec: docs/specs/alpha-play-ui.md. ----
+
+/** Mirrors `alpha::sync::wire::Refused` (#425): why the league service refused the upload. */
+export type AlphaKeptReason = "access_lost" | "rejected" | "season_closed" | "conflict";
+
+/** Alpha progress on this device against the league service. "committed" only after a matching server receipt.
+ *  "kept_local": `reason` is null when no upload was refused, the service's code is unknown or several reasons apply. */
+export type AlphaSync =
+  | { state: "none" }
+  | { state: "pending"; retry_after: number | null }
+  | { state: "committed"; at: number }
+  | { state: "kept_local"; reason: AlphaKeptReason | null };
+
+/** One provisional standings row. `fallen`: a Hardcore character that died; it stays listed. No ownership: the board is public. */
+export interface AlphaStanding {
+  rank: number;
+  character: string;
+  class: string;
+  level: number;
+  fallen: boolean;
+}
+
+/**
+ * The public, account-free current board (#328), from the league service's `GET /v1/projects/{project}/standings`;
+ * never computed locally. `season` is the board's own season; `fetched_at` is unix seconds.
+ */
+export interface AlphaPublicStandings {
+  season: string;
+  fetched_at: number;
+  softcore: AlphaStanding[];
+  hardcore: AlphaStanding[];
+}
+
+/**
+ * `get_alpha_league_status` (#329): local only, no network, no access check.
+ * `season`: the one season this build may join (#329 pins `PROJECT_ALPHA_SEASON`). Absent or null: not known,
+ * and the panel shows "Alpha League" alone.
+ * `account_id`: the account whose Alpha progress this PC holds (null: none).
+ * `eligible_until`: unix s until which that account's last "eligible" answer counts; null when unknown,
+ * expired, denied, signed out or another account. The UI shows sync only to `account_id`; native withholds it the same way.
+ * `public_standings`: the last public board native fetched, independent of `account_id`, sign-in and eligibility;
+ * null when none is known or the league service has no active board.
+ */
+export type AlphaLeagueStatus =
+  | { state: "unavailable" }
+  | {
+      state: "available";
+      season?: string | null;
+      account_id: string | null;
+      eligible_until: number | null;
+      sync: AlphaSync;
+      public_standings: AlphaPublicStandings | null;
+      /** True when an installed Alpha profile is behind Standard or the pinned release (#367). */
+      update_available?: boolean;
+    };
+
+/** Mirrors `app::alpha_install::AlphaUpdateResult` (#367). */
+export interface AlphaUpdateResult {
+  standard_updated: boolean;
+  alpha_updated: boolean;
+  release_id: string;
+  display_version: string;
+}
+
+/** The local Alpha League status. Builds without a pinned season and account service answer "unavailable". */
+export async function getAlphaLeagueStatus(): Promise<AlphaLeagueStatus> {
+  return current(await invoke<Versioned<AlphaLeagueStatus>>("get_alpha_league_status"));
+}
+
+/**
+ * Starts D2R with the isolated Alpha League profile; never falls back to Standard. Rejects with `not_signed_in`
+ * (also when the account changed during the pull), `account_unavailable`, `alpha_season_closed`, or a readiness or preflight code.
+ */
+export async function playAlpha(): Promise<RunningGame> {
+  return current(await invoke<Versioned<RunningGame>>("play_alpha"));
+}
+
+/**
+ * Updates directly from Alpha League mode (#367): checks eligibility for the target Alpha release,
+ * updates the shared Standard base once if needed, then prepares and verifies the matching Alpha mod.
+ */
+export async function updateAlpha(): Promise<AlphaUpdateResult> {
+  return current(await invoke<Versioned<AlphaUpdateResult>>("update_alpha"));
+}
+
+/**
+ * Mirrors `alpha::sync::wire::Track`: the account's one Season Challenges track, merged from both modes and
+ * always this build's season and the installed Alpha release. Objective and milestone counts come from the
+ * season's pinned catalog.
+ */
+export type AlphaChallenges = {
+  season: string;
+  build: string;
+  frozen: boolean;
+  /** Configured season end, `YYYY-MM-DDTHH:MM:SSZ`. */
+  end: string | null;
+  catalog: { revision: number; sha256: string };
+  completed: number;
+  objectives: { id: string; label: string; value: number; target: number; done: boolean }[];
+  /** Milestones: each unlocks when `objectives` objectives are done; `reward` is a cosmetic id. */
+  rewards: { id: string; label: string; objectives: number; reward: string | null; unlocked: boolean }[];
+  facts: Record<string, number>;
+};
+
+/**
+ * The signed-in account's challenge progress. Rejects with `not_signed_in` (also when the account changed
+ * during the request), `account_unavailable`, `product_not_installed` or `game_build_unsupported`.
+ */
+export async function getAlphaChallenges(): Promise<AlphaChallenges> {
+  return current(await invoke<Versioned<AlphaChallenges>>("get_alpha_challenges"));
 }

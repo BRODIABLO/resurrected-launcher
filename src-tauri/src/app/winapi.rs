@@ -174,6 +174,22 @@ extern "system" {
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
     fn GetExitCodeProcess(process: isize, code: *mut u32) -> i32;
     fn CloseHandle(h: isize) -> i32;
+    fn CreateMutexW(attributes: *const std::ffi::c_void, owner: i32, name: *const u16) -> isize;
+    fn GetLastError() -> u32;
+}
+
+/// Creates and owns the named mutex `name` until the process exits; false when
+/// another process already holds it, or it cannot be created (fails closed).
+#[cfg(windows)]
+pub(super) fn hold_named_mutex(name: &str) -> bool {
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    let name = wide(name);
+    // SAFETY: plain call with a NUL-terminated name; the handle is kept open on
+    // purpose (released by Windows when the process exits).
+    unsafe {
+        let h = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        h != 0 && GetLastError() != ERROR_ALREADY_EXISTS
+    }
 }
 
 #[cfg(windows)]
@@ -267,6 +283,9 @@ mod other {
             None
         }
     }
+    pub(in super::super) fn hold_named_mutex(_: &str) -> bool {
+        false
+    }
     pub(in super::super) fn os_description() -> String {
         std::env::consts::OS.to_owned()
     }
@@ -304,5 +323,13 @@ mod tests {
         let me = ProcessHandle::open(std::process::id()).unwrap();
         assert_eq!(me.exit_code(), None, "still running");
         assert!(os_description().starts_with("Windows 10."));
+    }
+
+    /// The staging guard (#340): a held instance mutex is never taken twice.
+    #[test]
+    fn a_held_named_mutex_refuses_a_second_holder() {
+        let name = format!("resurrected-launcher-test-{}-sim", std::process::id());
+        assert!(hold_named_mutex(&name));
+        assert!(!hold_named_mutex(&name), "contention is never success");
     }
 }

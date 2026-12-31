@@ -9,24 +9,28 @@ use crate::contract::{ErrorCode, GameLocation, GameStore, LauncherError};
 /// The game executable every D2R root holds.
 pub(super) const D2R_EXE: &str = "D2R.exe";
 
-/// Valid D2R locations, in order: `remembered` (the preference), then each
+/// Valid D2R locations, in order: `remembered` (the preferences), then each
 /// Battle.net registry `InstallLocation`. Duplicates (compared as Windows does,
 /// case-insensitively after canonicalizing) keep the first. Candidates that fail
 /// [`validate`] are left out, so the result may be empty.
-pub fn candidates(remembered: Option<&Path>, host: &dyn GameHost) -> Vec<GameLocation> {
+pub fn candidates<'a>(
+    remembered: impl IntoIterator<Item = &'a Path>,
+    host: &dyn GameHost,
+) -> Vec<GameLocation> {
     let registry = host.battle_net_install_locations();
     let mut seen = Vec::new();
     let mut found = Vec::new();
     for path in remembered
         .into_iter()
-        .chain(registry.iter().map(PathBuf::as_path))
+        .map(Path::to_path_buf)
+        .chain(registry.iter().cloned())
     {
-        let key = same_folder_key(path);
+        let key = same_folder_key(&path);
         if seen.contains(&key) {
             continue;
         }
         seen.push(key);
-        if let Ok(location) = validate_with(path, &registry, host) {
+        if let Ok(location) = validate_with(&path, &registry, host) {
             found.push(location);
         }
     }

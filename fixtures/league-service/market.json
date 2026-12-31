@@ -1,0 +1,273 @@
+{
+ "send-not-enrolled": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0001",
+   "to": "Bob",
+   "text": "hi"
+  },
+  "status": 403,
+  "body": {
+   "error": "not_enrolled"
+  }
+ },
+ "send-username-required": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0001",
+   "to": "Bob",
+   "text": "hi"
+  },
+  "status": 403,
+  "body": {
+   "error": "username_required"
+  }
+ },
+ "sync-empty": {
+  "request": "POST /v1/projects/pd2r/market/sync",
+  "sent": {
+   "store": null,
+   "after": null,
+   "in_game": true
+  },
+  "status": 200,
+  "body": {
+   "store": "00000000000000000000000000000001",
+   "last": 0,
+   "messages": [],
+   "more": false,
+   "next_in": 5
+  }
+ },
+ "sent": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0001",
+   "to": "bob",
+   "text": "Selling: “Example Eye” – 1 Ber"
+  },
+  "status": 200,
+  "body": {
+   "store": "00000000000000000000000000000001",
+   "message": {
+    "id": 1,
+    "with": "Bob",
+    "from_me": true,
+    "text": "Selling: “Example Eye” – 1 Ber",
+    "sent": 1767225600,
+    "listing": null
+   }
+  }
+ },
+ "sync-first": {
+  "request": "POST /v1/projects/pd2r/market/sync",
+  "sent": {
+   "store": null,
+   "after": null,
+   "in_game": true
+  },
+  "status": 200,
+  "body": {
+   "store": "00000000000000000000000000000001",
+   "last": 2,
+   "messages": [
+    {
+     "id": 1,
+     "with": "Bob",
+     "from_me": true,
+     "text": "Selling: “Example Eye” – 1 Ber",
+     "sent": 1767225600,
+     "listing": null
+    },
+    {
+     "id": 2,
+     "with": "Bob",
+     "from_me": false,
+     "text": "I'll take it",
+     "sent": 1767225600,
+     "listing": null
+    }
+   ],
+   "more": false,
+   "next_in": 5
+  }
+ },
+ "sync-after": {
+  "request": "POST /v1/projects/pd2r/market/sync",
+  "sent": {
+   "store": "00000000000000000000000000000001",
+   "after": 1,
+   "in_game": false
+  },
+  "status": 200,
+  "body": {
+   "store": "00000000000000000000000000000001",
+   "last": 2,
+   "messages": [
+    {
+     "id": 2,
+     "with": "Bob",
+     "from_me": false,
+     "text": "I'll take it",
+     "sent": 1767225600,
+     "listing": null
+    }
+   ],
+   "more": false,
+   "next_in": 5
+  }
+ },
+ "send-request-reused": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0001",
+   "to": "Bob",
+   "text": "other"
+  },
+  "status": 409,
+  "body": {
+   "error": "request_conflict"
+  }
+ },
+ "send-unknown-recipient": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0002",
+   "to": "Nobody",
+   "text": "hi"
+  },
+  "status": 404,
+  "body": {
+   "error": "unknown_recipient"
+  }
+ },
+ "send-invalid-text": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0002",
+   "to": "Bob",
+   "text": " "
+  },
+  "status": 400,
+  "body": {
+   "error": "invalid_text"
+  }
+ },
+ "send-invalid-request": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "to": "Bob"
+  },
+  "status": 400,
+  "body": {
+   "error": "invalid_request"
+  }
+ },
+ "send-unauthenticated": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0002",
+   "to": "Bob",
+   "text": "hi"
+  },
+  "status": 401,
+  "body": {
+   "error": "unauthenticated"
+  }
+ },
+ "sync-unauthenticated": {
+  "request": "POST /v1/projects/pd2r/market/sync",
+  "sent": {
+   "store": null,
+   "after": null,
+   "in_game": true
+  },
+  "status": 401,
+  "body": {
+   "error": "unauthenticated"
+  }
+ },
+ "send-suspended": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0001",
+   "to": "Bob",
+   "text": "hi"
+  },
+  "status": 403,
+  "body": {
+   "error": "suspended"
+  }
+ },
+ "send-rate-limited": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0011",
+   "to": "Bob",
+   "text": "hi"
+  },
+  "status": 429,
+  "retry_after": 10,
+  "body": {
+   "error": "rate_limited"
+  }
+ },
+ "send-too-large": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "status": 413,
+  "body": {
+   "error": "too_large",
+   "limit": 4096
+  }
+ },
+ "send-busy": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0012",
+   "to": "Ann",
+   "text": "hi"
+  },
+  "status": 503,
+  "retry_after": 2,
+  "body": {
+   "error": "busy"
+  }
+ },
+ "sync-busy": {
+  "request": "POST /v1/projects/pd2r/market/sync",
+  "sent": {
+   "store": null,
+   "after": null,
+   "in_game": true
+  },
+  "status": 503,
+  "retry_after": 2,
+  "body": {
+   "error": "busy"
+  }
+ },
+ "send-unavailable": {
+  "request": "POST /v1/projects/pd2r/market/send",
+  "sent": {
+   "request_id": "sample-request-0012",
+   "to": "Ann",
+   "text": "hi"
+  },
+  "status": 503,
+  "body": {
+   "error": "unavailable"
+  }
+ },
+ "sync-unavailable": {
+  "request": "POST /v1/projects/pd2r/market/sync",
+  "sent": {
+   "store": null,
+   "after": null,
+   "in_game": true
+  },
+  "status": 503,
+  "body": {
+   "error": "unavailable"
+  }
+ }
+}

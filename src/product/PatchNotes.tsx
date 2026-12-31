@@ -182,7 +182,7 @@ function TableOfContents({ releaseKey, sections }: { releaseKey: string; section
   const open = phase === "open" || phase === "opening";
   useEffect(() => {
     if (phase !== "closing" && phase !== "opening") return;
-    const t = setTimeout(() => setPhase(phase === "closing" ? "closed" : "open"), MOTION.base);
+    const t = setTimeout(() => setPhase(phase === "closing" ? "closed" : "open"), phase === "closing" ? MOTION.fast : MOTION.base);
     return () => clearTimeout(t);
   }, [phase]);
   const toggle = () => setPhase(open ? (motionAllowed() ? "closing" : "closed") : motionAllowed() ? "opening" : "open");

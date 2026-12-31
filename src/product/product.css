@@ -54,19 +54,11 @@
   top: 44%;
   translate: 0 -50%;
   /* Stays left of the news column at the 1024 minimum. */
-  max-width: min(560px, calc(100% - 120px - var(--feed-width)));
-}
-
-/* Cinzel Regular (OFL, src/product/fonts/OFL.txt): the Roman inscriptional capitals of the logo's RESURRECTED line. */
-@font-face {
-  font-family: Cinzel;
-  font-weight: 400;
-  font-display: block;
-  src: url("./fonts/cinzel-regular.woff2?no-inline") format("woff2");
+  max-width: min(640px, calc(100% - 120px - var(--feed-width)));
 }
 
 /* Game logo in the hero's top-left corner, left edge shared with ribbon and title, above the
-   tabs' row and left of them. The extra line (PROJECT above, 09 below) is centred on the logo.
+   tabs' row and left of them. The extra line (PROJECT above, ERA OF DESTRUCTION or CLASSIC below) is centred on the logo.
    --wm-k scales the lockup; every length is rounded to whole pixels so text and image stay crisp. */
 .wordmark {
   position: absolute;
@@ -85,59 +77,73 @@
   height: round(calc(146px * var(--wm-k, 0.7)), 1px); /* 371/560 of the width, whole pixels */
 }
 
-/* Matches the logo's RESURRECTED line at 220px: weight, cap height, tracking and colour. */
-.wordmark-line {
-  font-family: Cinzel, Georgia, serif;
-  font-weight: 400;
-  font-size: round(calc(15px * var(--wm-k, 0.7)), 1px);
-  line-height: 1;
-  letter-spacing: round(calc(9px * var(--wm-k, 0.7)), 1px);
-  margin-right: calc(-1 * round(calc(9px * var(--wm-k, 0.7)), 1px)); /* the trailing letter-space would shift the centre */
-  text-transform: uppercase;
-  color: var(--wordmark);
+/* The selected lockups, at the size their logo has in the concept: PD2R is 04E, set into the logo's
+   empty top rows so the letters nearly touch the flames; EOD is wordmark concept 09, and Classic
+   is 05D.
+   The logo image already ends in the flame both start under. */
+.wordmark .above {
+  width: round(calc(183px * var(--wm-k, 0.7)), 1px);
+  height: auto;
+  margin-top: calc(-1 * round(calc(7px * var(--wm-k, 0.7)), 1px)); /* the glow's margin in the file */
+  margin-bottom: calc(-1 * round(calc(27px * var(--wm-k, 0.7)), 1px));
 }
 
-/* The logo image has empty rows above the flames and below the lower flame: these margins
-   leave a small gap to each. PROJECT is 1.5x RESURRECTED. */
-.wordmark-line:first-child {
-  font-size: round(calc(22px * var(--wm-k, 0.7)), 1px);
-  letter-spacing: round(calc(13px * var(--wm-k, 0.7)), 1px);
-  margin-right: calc(-1 * round(calc(13px * var(--wm-k, 0.7)), 1px));
-  margin-bottom: calc(-1 * round(calc(21px * var(--wm-k, 0.7)), 1px));
+.wordmark .below-09 {
+  width: round(calc(191px * var(--wm-k, 0.7)), 1px);
+  height: auto;
+  margin-top: round(calc(2px * var(--wm-k, 0.7)), 1px);
 }
 
-.wordmark-line:last-child {
-  margin-top: 0;
-  font-size: round(calc(29px * var(--wm-k, 0.7)), 1px); /* 20px: larger than the RESURRECTED-matched lines */
-  letter-spacing: round(calc(1px * var(--wm-k, 0.7)), 1px);
-  margin-right: calc(-1 * round(calc(1px * var(--wm-k, 0.7)), 1px));
+.wordmark .below-classic {
+  width: round(calc(203px * var(--wm-k, 0.7)), 1px);
+  height: auto;
 }
 
+/* The state of the mod, as a quiet pill: red is kept for the main action. */
 .ribbon {
   display: inline-block;
-  padding: 5px 14px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  color: var(--white);
-  background: var(--ribbon);
-  clip-path: polygon(4% 0, 100% 0, 96% 100%, 0 100%);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--frame);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
 }
 
 .ribbon.soon {
-  background: var(--line);
+  color: var(--muted);
+  border-color: var(--line);
 }
 
 /* Always exactly two lines: the size follows the main area's width (less the news column
    beyond its 287px original) instead of wrapping, so it stays left of the feed. */
 .title {
-  margin: 14px 0 10px;
-  font-weight: 900;
-  letter-spacing: -1.5px;
+  margin: 16px 0 12px;
+  font-weight: 770;
+  letter-spacing: -0.045em;
   line-height: 1.06;
   white-space: nowrap;
-  font-size: clamp(30px, calc((100cqi - 83px - var(--feed-width)) / 12), 50px);
+  font-size: clamp(30px, calc((100cqi - 83px - var(--feed-width)) / 11.5), 58px);
+}
+
+/* 1280x720: the tallest logo (Classic's) still clears the copy. */
+@media (max-height: 760px) {
+  .copy {
+    top: 47%;
+  }
+
+  .title {
+    margin: 12px 0 8px;
+    font-size: clamp(30px, calc((100cqi - 83px - var(--feed-width)) / 13), 50px);
+  }
+
+  /* EOD's line would run onto the bright figure; the other two still fit on one line. */
+  .copy .description {
+    max-width: 540px;
+    text-wrap: balance;
+  }
 }
 
 .title span {
@@ -145,9 +151,9 @@
 }
 
 .description {
-  max-width: 560px;
-  font-size: 14px;
-  line-height: 1.6;
+  max-width: 640px;
+  font-size: 16px;
+  line-height: 1.55;
   color: var(--hero-copy);
 }
 
@@ -175,16 +181,312 @@
 .act .btn.primary {
   min-width: 260px;
   min-height: 60px;
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 760;
 }
 
 .act .btn.ghost {
   min-height: 60px;
 }
 
-/* With a secondary button beside it, the primary narrows so the row fits at 1024. */
-.act:has(> .btn.ghost) .btn.primary {
+/* With a secondary button beside it, the primary narrows so the row fits at 1024. Not under the mode
+   selector (#364): Standard's Update keeps Alpha League's width there. */
+.act:has(> .btn.ghost) > .btn.primary {
   min-width: 200px;
+}
+
+/* #328: PD2R's Play mode selector sits above Play, as wide as it. Only Play is red; ⋯ stays beside Play.
+   The row keeps its usual layout; its top padding holds the selector, so notices never meet the copy. */
+.act:has(> .play-stack) {
+  padding-top: 40px;
+}
+
+.play-stack {
+  position: relative;
+  display: inline-flex;
+}
+
+.play-stack > .menu-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+}
+
+/* The status line shrinks and wraps its own text, so switching modes never moves Play. */
+.act:has(> .play-stack) > .ready-line {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+/* #347: Alpha League only, a quiet line on its own row under Play; D2RLoader's button names stand out. */
+.act > .alpha-hint {
+  flex: 1 0 100%;
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+/* #364: with Play modes, the action row keeps one size in Standard and Alpha League, hint or not, so switching
+   never moves Play, the selector or the news column. It reserves Play, a gap, then two hint lines (the hint
+   wraps at 1280x720); its room comes partly out of the bottom margin. Narrower windows reserve more (below). */
+.bottom.alpha {
+  bottom: 16px;
+}
+
+.action-col .act:has(> .play-stack) {
+  padding-top: 46px;
+  min-height: 144px;
+  align-content: flex-start;
+}
+
+.action-col .play-stack > .menu-wrap {
+  bottom: calc(100% + 12px);
+}
+
+/* Below 1280 wide the status line and hint wrap under Play, and Standard's Play x.y pushes ⋯ to a second row,
+   so the row reserves that too (Play plus 72px). */
+@media (max-width: 1279px) {
+  .action-col .act:has(> .play-stack) {
+    min-height: 178px;
+  }
+}
+
+/* Narrow and short too, the longest Alpha notice above that row would meet the hero copy: the copy sits under
+   the wordmark and drops its description, as the news cards drop their summary. */
+@media (max-width: 1279px) and (max-height: 760px) {
+  .tabpanel:has(.bottom.alpha) .copy {
+    top: 170px;
+    translate: none;
+  }
+
+  .tabpanel:has(.bottom.alpha) .copy .description {
+    display: none;
+  }
+}
+
+.alpha-hint b {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.act .play-stack > .btn.primary {
+  min-width: 220px;
+}
+
+.btn.wide.mode-select {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 14px;
+  background: var(--scrim);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.btn.wide.mode-select:not([disabled], [aria-disabled="true"]):hover {
+  background: var(--hover);
+}
+
+.btn.wide.mode-select:not([disabled], [aria-disabled="true"]):active {
+  transform: none;
+}
+
+.mode-select > span {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+/* The owner found the standard ring too strong here (#328): a muted one, keyboard only. */
+.btn.mode-select:focus-visible,
+.mode-menu [role="menuitemradio"]:focus-visible {
+  outline: 2px solid var(--muted);
+}
+
+.mode-chevron {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The mode menu opens up from the selector, as wide as it, clear of Play and the news feed. */
+.play-stack .mode-menu {
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 0;
+  transform-origin: bottom left;
+}
+
+/* At the top of Patch Notes, keep the selector above Play and open the menu down into the page. */
+.topact .act .play-stack > .btn.primary {
+  width: 164px;
+}
+
+.topact:has(.play-stack) ~ .notes {
+  padding-top: calc(156px - var(--titlebar-height));
+}
+
+.topact:has(.play-stack) ~ .fade {
+  height: 156px;
+}
+
+.topact .play-stack .mode-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  transform-origin: top left;
+  --pop: -5px;
+}
+
+/* #328: news, then the active league, in the news column. It never grows past the Overview | Patch Notes
+   frame (top 40px, about 44px tall) and scrolls instead; the padding keeps focus rings inside the scroll box. */
+.side {
+  display: grid;
+  gap: 10px;
+  max-height: calc(100vh - 130px);
+  overflow-y: auto;
+  padding: 5px;
+  margin: -5px;
+  scrollbar-width: thin;
+}
+
+/* Short windows (1024x640, 1280x720): news cards drop their summary (still in each card's name). */
+@media (max-height: 760px) {
+  .side .feed-item {
+    gap: 4px;
+    padding: 12px 16px;
+  }
+
+  .side .feed-summary {
+    display: none;
+  }
+
+  .side .standings {
+    gap: 6px;
+    padding: 12px 16px;
+  }
+
+  .side .standing {
+    padding: 3px 0;
+  }
+
+  .side .standings-body {
+    min-height: 150px;
+  }
+}
+
+/* The active league (#328), below the news in either Play mode. */
+.standings {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--scrim);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+}
+
+/* The tabs drop under the league name when the column is too narrow for both. */
+.standings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+/* A long season label ends in an ellipsis inside the column; the full name is the heading's title. */
+.standings-head h2 {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.standings-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.standings-tabs [role="tab"] {
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  border-radius: var(--r-item);
+}
+
+.standings-tabs [role="tab"][aria-selected="true"] {
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* Five rows tall whatever the ladder holds, so switching ladders never moves the page. */
+.standings-body {
+  min-height: 170px;
+}
+
+.standings-list {
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.standing {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+
+.standing-rank {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.standing-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.standing-meta {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.standing.fallen .standing-name {
+  color: var(--muted);
+}
+
+.standing-tag {
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--fill);
+  border-radius: 4px;
+}
+
+.standings-season {
+  color: var(--muted);
+  text-transform: none;
+}
+
+.standings-empty,
+.standings-note {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* Startup failed only (blocked and repair-needed keep full-size buttons): one row at every size, with compact buttons. */
@@ -196,14 +498,14 @@
 /* The column is about 390px at the 1024 minimum: Try again, Repair and Export diagnostics fit it. */
 .act.act-failed .btn {
   padding: 0 10px;
-  font-size: 11px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
 .action-col .act.act-failed .btn.primary {
   min-width: 0;
   padding: 0 22px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 /* The main action eases in when a tab opens, and so does whatever replaces it when the state
@@ -229,8 +531,8 @@
 .btn.primary.playing {
   opacity: 1;
   background: var(--panel);
-  border: 1px solid var(--line);
   color: var(--text);
+  border-color: var(--line);
 }
 
 .pulse {
@@ -245,7 +547,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -287,13 +589,15 @@
 }
 
 .progress .pct {
-  font-family: Consolas, monospace;
-  color: var(--detail);
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .track {
   height: 6px;
-  background: var(--line);
+  background: var(--fill);
+  border-radius: 999px;
 }
 
 .fill {
@@ -335,8 +639,9 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .progress.compact {
@@ -372,42 +677,47 @@
 .feed-item {
   width: 100%;
   display: grid;
-  gap: 8px;
-  padding: 18px 20px;
+  gap: 6px;
+  padding: 16px 18px;
   text-align: left;
   background: var(--scrim);
   border: 1px solid var(--line);
-  transition: border-color var(--dur-fast) var(--ease-standard);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+  border-radius: var(--r-panel);
 }
 
 .feed-item:hover {
-  border-color: var(--muted);
+  background: var(--hover);
+  border-color: var(--edge);
 }
 
 .feed-item:hover .feed-title {
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 .feed-meta {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
+  font-size: 13px;
   color: var(--muted);
 }
 
 .feed-tag {
-  font-weight: 700;
+  font-weight: 650;
   color: var(--text);
 }
 
 .feed-title {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 17px;
+  font-weight: 680;
   line-height: 1.3;
   text-wrap: balance;
+  letter-spacing: -0.012em;
 }
 
 /* At most two lines; the full text is still in the button's accessible name. */
@@ -431,45 +741,51 @@
   color: var(--muted);
   background: var(--scrim);
   border: 1px solid var(--line);
+  border-radius: var(--r-panel);
 }
 
-/* Overview | Patch Notes: top-centre, in a square frame, clear of the title bar. */
+/* Overview | Patch Notes: top-centre, one segmented control, clear of the title bar. Both tabs are the
+   same width, so the thumb slides between them by transform alone. */
 .tabs {
   position: absolute;
   z-index: 3;
-  top: 40px;
+  top: 38px;
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  gap: 4px;
-  padding: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
   background: var(--frame);
   border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.tabs::before {
+  content: "";
+  position: absolute;
+  inset: 3px 50% 3px 3px;
+  background: var(--hover);
+  border-radius: 7px;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.tabs:has(> :last-child[aria-selected="true"])::before {
+  transform: translateX(100%);
 }
 
 .tabs [role="tab"] {
-  padding: 9px 18px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
+  padding: 9px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: 7px;
   color: var(--muted);
+  transition: color var(--dur-fast) var(--ease-out);
 }
 
-.tabs [role="tab"] {
-  transition:
-    color var(--dur-fast) var(--ease-standard),
-    background var(--dur-base) var(--ease-standard),
-    box-shadow var(--dur-base) var(--ease-standard);
-}
-
-.tabs [role="tab"]:hover {
-  color: var(--text);
-}
-
+.tabs [role="tab"]:hover,
 .tabs [role="tab"][aria-selected="true"] {
-  background: var(--panel);
   color: var(--text);
-  box-shadow: inset 0 -2px var(--accent);
 }
 
 /* Absolute, in the tab's right padding, so the dot never changes the tab's width. */
@@ -509,10 +825,11 @@
   width: 100%;
   max-width: 880px;
   height: 260px;
-  margin: 0 auto 56px;
+  margin: 0 auto 44px;
   object-fit: cover;
   object-position: 55% center;
   border: 1px solid var(--line);
+  border-radius: var(--r-panel);
 }
 
 .notes article {
@@ -527,11 +844,10 @@
 /* Two lines: the product name, then "Patch 0.2.0 notes". */
 .notes-title {
   /* Two lines: sized so the longest product name fits the 760px column on one line. */
-  font-size: 32px;
-  font-weight: 900;
-  letter-spacing: 0.5px;
-  line-height: 1.15;
-  text-transform: uppercase;
+  font-size: 36px;
+  font-weight: 770;
+  letter-spacing: -0.045em;
+  line-height: 1.12;
 }
 
 .notes-title span {
@@ -540,21 +856,19 @@
 
 .notes-summary {
   max-width: 620px;
-  margin: 18px auto 0;
+  margin: 16px auto 0;
   font-size: 17px;
-  line-height: 1.7;
+  line-height: 1.6;
   color: var(--hero-copy);
 }
 
-/* The divider, then tag · date. */
+/* Tag · date. */
 .notes-meta {
   display: flex;
   justify-content: center;
   gap: 14px;
-  max-width: 690px;
-  margin: 26px auto 0;
-  padding-top: 22px;
-  border-top: 3px double var(--line);
+  margin: 18px 0 0;
+  padding-top: 0;
   font-size: 14px;
   color: var(--muted);
 }
@@ -567,17 +881,19 @@
 
 /* Release notes: a Markdown subset rendered as text only (notesMarkdown.ts). */
 .notes-body {
-  padding-top: 48px;
-  font-size: 17px;
-  line-height: 1.7;
+  padding-top: 36px;
+  font-size: 16px;
+  line-height: 1.65;
   color: var(--hero-copy);
 }
 
-/* Table of contents: a full-width row with +/−, then one ruled row per section. */
+/* Table of contents: one panel, a full-width row with +/−, then one row per section. */
 .notes-toc {
-  margin-bottom: 64px;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  margin-bottom: 44px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
 }
 
 .notes-toc-toggle {
@@ -585,19 +901,25 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 24px 0;
-  font-size: 21px;
-  font-weight: 800;
-  text-transform: uppercase;
+  min-height: 48px;
+  padding: 0 16px;
+  font-size: 17px;
+  font-weight: 680;
   text-align: left;
   color: var(--text);
+  border-radius: var(--r-control);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.notes-toc-toggle:hover {
+  background: var(--hover);
 }
 
 .notes-toc-icon {
-  font-size: 30px;
-  font-weight: 300;
+  font-size: 24px;
+  font-weight: 400;
   line-height: 1;
-  color: var(--detail);
+  color: var(--muted);
 }
 
 /* The list drops down: height and opacity together. The panel is hidden when closed (and while it
@@ -613,7 +935,7 @@
 }
 
 .notes-toc-panel.closing {
-  animation: toc-close var(--dur-base) var(--ease-in) forwards;
+  animation: toc-close var(--dur-fast) var(--ease-in) forwards;
 }
 
 .notes-toc ol {
@@ -622,54 +944,56 @@
   padding: 0;
 }
 
-/* Clip only while the panel grows or shrinks; steady, the entries' 3px focus ring shows whole. */
+/* Clip only while the panel grows or shrinks; steady, the entries' focus ring shows whole. */
 .notes-toc-panel.animating ol {
   overflow: hidden;
-}
-
-.notes-toc li {
-  border-top: 1px solid var(--line);
 }
 
 .notes-toc li button {
   display: block;
   width: 100%;
+  min-height: 42px;
+  padding: 0 16px;
   text-align: left;
-  padding: 18px 0;
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--text);
-  text-decoration: none;
-}
-
-.notes-toc li button {
-  transition: color var(--dur-fast) var(--ease-standard);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--hero-copy);
+  border-radius: var(--r-control);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
 }
 
 .notes-toc li button:hover {
-  color: var(--detail);
+  color: var(--text);
+  background: var(--hover);
 }
 
-/* Each section: a large bold italic heading over its own bordered box. */
+.notes-toc button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Each section: a heading over its own panel, on one left edge. */
 .notes-section + .notes-section {
-  margin-top: 64px;
+  margin-top: 44px;
 }
 
 .notes-heading {
-  margin: 0 0 20px 32px;
-  font-size: 32px;
-  font-weight: 900;
-  font-style: italic;
+  margin: 0 0 14px;
+  font-size: 26px;
+  font-weight: 730;
   line-height: 1.15;
-  text-transform: uppercase;
   color: var(--text);
   /* Clear the top fade when the table of contents scrolls here. */
   scroll-margin-top: 140px;
+  letter-spacing: -0.036em;
 }
 
 .notes-box {
-  padding: 32px 36px 34px;
+  padding: 24px 28px;
   border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--r-panel);
 }
 
 .notes-box > :first-child {
@@ -722,10 +1046,9 @@
 }
 
 .notes-sub {
-  margin: 32px 0 14px;
-  font-size: 21px;
-  font-weight: 800;
-  text-transform: uppercase;
+  margin: 28px 0 12px;
+  font-size: 19px;
+  font-weight: 700;
   color: var(--text);
 }
 
@@ -795,7 +1118,7 @@
 .topact {
   position: absolute;
   z-index: 3;
-  top: 40px;
+  top: 37px;
   left: 32px;
   animation: drop var(--dur-base) var(--ease-out);
 }
@@ -806,9 +1129,9 @@
 
 .topact .act .btn.primary {
   min-width: 0;
-  min-height: 48px;
-  padding: 0 30px;
-  font-size: 14px;
+  min-height: 44px;
+  padding: 0 26px;
+  font-size: 15px;
 }
 
 /* Dialog bits */
@@ -820,14 +1143,15 @@
 .choices label {
   display: flex;
   gap: 12px;
-  padding: 12px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   cursor: pointer;
+  border-radius: var(--r-control);
 }
 
 .choices label:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--hover-tint);
+  border-color: var(--edge);
+  background: var(--hover);
 }
 
 .choices span {
@@ -844,7 +1168,7 @@
 
 .choices em {
   font-style: normal;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -853,7 +1177,7 @@
 }
 
 .inline-error {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--detail);
 }
 
@@ -862,10 +1186,11 @@
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  padding: 12px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   color: var(--text);
   cursor: pointer;
+  border-radius: var(--r-control);
 }
 
 .tip {

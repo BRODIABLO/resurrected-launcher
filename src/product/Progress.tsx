@@ -15,10 +15,12 @@ export interface ProgressProps {
   compact?: boolean;
   /** Cancel was chosen and hasn't answered yet (issue 138): a spinner, and no second request. */
   busy?: boolean;
+  /** Omit the Cancel button when the running flow has no cancel command (e.g. Alpha setup, #365). */
+  hideCancel?: boolean;
 }
 
 /** Replaces Play while an operation runs: label, %, bar, detail and Cancel. */
-export function Progress({ label, percent, detail, cancelLabel, onCancel, striped, compact, busy }: ProgressProps) {
+export function Progress({ label, percent, detail, cancelLabel, onCancel, striped, compact, busy, hideCancel }: ProgressProps) {
   const detailId = useId();
   const fill = useRef<HTMLDivElement>(null);
   const value = percent ?? 0;
@@ -47,18 +49,20 @@ export function Progress({ label, percent, detail, cancelLabel, onCancel, stripe
         <span id={detailId} className="detail">
           {detail}
         </span>
-        <button
-          type="button"
-          className="btn ghost small"
-          disabled={!onCancel}
-          aria-describedby={onCancel ? undefined : detailId}
-          aria-busy={busy || undefined}
-          aria-disabled={busy || undefined}
-          onClick={busy ? undefined : onCancel}
-        >
-          {busy && <Spinner />}
-          {cancelLabel}
-        </button>
+        {!hideCancel && (
+          <button
+            type="button"
+            className="btn ghost small"
+            disabled={!onCancel}
+            aria-describedby={onCancel ? undefined : detailId}
+            aria-busy={busy || undefined}
+            aria-disabled={busy || undefined}
+            onClick={busy ? undefined : onCancel}
+          >
+            {busy && <Spinner />}
+            {cancelLabel}
+          </button>
+        )}
       </div>
     </div>
   );

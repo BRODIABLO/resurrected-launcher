@@ -13,12 +13,12 @@ export function Row({ label, hint, children }: { label: string; hint?: ReactNode
   );
 }
 
-/** A titled group of rows. */
+/** A labelled group of rows on one card. */
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="ssec" aria-label={title}>
-      <h2 className="slabel">{title}</h2>
-      {children}
+      <h4 className="slabel">{title}</h4>
+      <div className="scard">{children}</div>
     </section>
   );
 }

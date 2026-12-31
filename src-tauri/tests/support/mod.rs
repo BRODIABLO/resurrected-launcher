@@ -93,7 +93,16 @@ pub const PD2R_3: &str = "pd2r-fixture-3";
 pub const FOREVER_1: &str = "forever-fixture-1";
 /// PD2R with the published PD2Resurrected archive layout and fake bytes.
 pub const PD2R_REAL_LAYOUT: &str = "pd2r-real-layout-1";
-pub const ALL_RELEASES: [&str; 5] = [PD2R_1, PD2R_2, PD2R_3, FOREVER_1, PD2R_REAL_LAYOUT];
+/// The Alpha League profile's release (#326): `mods/PD2RLeague`, its own saves.
+pub const PD2R_LEAGUE_1: &str = "pd2r-league-fixture-1";
+pub const ALL_RELEASES: [&str; 6] = [
+    PD2R_1,
+    PD2R_2,
+    PD2R_3,
+    FOREVER_1,
+    PD2R_REAL_LAYOUT,
+    PD2R_LEAGUE_1,
+];
 
 /// Shipped default loot filter of the PD2R fixture releases.
 pub const LOOT_FILTER: &str = "lootfilter/default.filter";
@@ -425,6 +434,16 @@ pub fn pack_release(id: &str) -> FixtureRelease {
         .clone()
 }
 
+pub fn mpq_pack_release(id: &str) -> FixtureRelease {
+    static CHAIN: OnceLock<Vec<FixtureRelease>> = OnceLock::new();
+    CHAIN
+        .get_or_init(|| build_pack_chain_for("PD2Resurrected"))
+        .iter()
+        .find(|r| r.release_id() == id)
+        .unwrap()
+        .clone()
+}
+
 /// The pack group of a manifest path.
 fn pack_group(path: &str) -> &'static str {
     if path.contains("/tiles/") {
@@ -457,16 +476,30 @@ fn pack_payload(id: &str) -> BTreeMap<String, Vec<u8>> {
 }
 
 fn build_pack_chain() -> Vec<FixtureRelease> {
+    build_pack_chain_for("PD2R")
+}
+
+fn build_pack_chain_for(top: &str) -> Vec<FixtureRelease> {
     let dir = products_dir();
     let mut base = read_json(&dir.join("base.json"));
     let shipped = strings(base.as_object_mut().unwrap().remove("shipped_defaults"));
-    let install_root = base["install_root"].as_str().unwrap();
-    let top = install_root.strip_prefix("mods/").unwrap().to_owned();
+    base["install_root"] = json!(format!("mods/{top}"));
     // content_id -> (URL path, 7z bytes); the first release holding it wins.
     let mut published: BTreeMap<String, (String, Vec<u8>)> = BTreeMap::new();
     let mut out = Vec::new();
     for (n, id) in PACK_RELEASES.into_iter().enumerate() {
-        let payload = pack_payload(id);
+        let mut payload: BTreeMap<_, _> = pack_payload(id)
+            .into_iter()
+            .map(|(p, bytes)| {
+                let p = p
+                    .strip_prefix("PD2R.mpq/")
+                    .map_or(p.clone(), |n| format!("{top}.mpq/{n}"));
+                (p, bytes)
+            })
+            .collect();
+        if top == "PD2Resurrected" {
+            payload.insert("d2rloader/packed-mpq-v1.txt".into(), b"supported".to_vec());
+        }
         let mut groups: BTreeMap<&str, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
         for (path, bytes) in &payload {
             groups
@@ -489,7 +522,7 @@ fn build_pack_chain() -> Vec<FixtureRelease> {
                 .or_insert_with(|| {
                     (
                         format!("/pd2r/{id}/pack-{cid}.7z"),
-                        archive(&top, members, &[], None),
+                        archive(top, members, &[], None),
                     )
                 })
                 .clone();
@@ -510,7 +543,11 @@ fn build_pack_chain() -> Vec<FixtureRelease> {
         let mut doc = base.clone();
         doc["schema_version"] = json!(4);
         doc["release_id"] = json!(id);
-        doc["display_version"] = json!(format!("packs {}", n + 1));
+        doc["display_version"] = if top == "PD2Resurrected" {
+            json!(format!("0.8.{}-alpha", n))
+        } else {
+            json!(format!("packs {}", n + 1))
+        };
         doc["release_date"] = json!(format!("2026-12-0{}", n + 1));
         doc["packs"] = json!(packs_json);
         doc["files"] = payload
@@ -538,6 +575,86 @@ fn build_pack_chain() -> Vec<FixtureRelease> {
         });
     }
     out
+}
+
+/// [`PD2R_REAL_LAYOUT`] as a schema-4 Standard `0.8.1` release, in packs `config`
+/// (`d2rloader/config/`), `core` and `data` (`PD2Resurrected.mpq/`). `packed` adds
+/// the managed `d2rloader/packed-mpq-v1.txt`, so it installs as a packed MPQ.
+pub fn real_layout_packs(packed: bool) -> FixtureRelease {
+    let base = release(PD2R_REAL_LAYOUT);
+    let mut doc: Value = serde_json::from_slice(&base.manifest_json).unwrap();
+    let mut payload = base.payload.clone();
+    let mut files = doc["files"].as_array().unwrap().clone();
+    if packed {
+        let marker = b"supported".to_vec();
+        files.push(
+            json!({ "path": "d2rloader/packed-mpq-v1.txt", "size": marker.len(),
+                           "sha256": hex(&marker), "ownership": "managed" }),
+        );
+        payload.insert("d2rloader/packed-mpq-v1.txt".into(), marker);
+    }
+    let group = |p: &str| {
+        if p.starts_with("d2rloader/config/") {
+            "config"
+        } else if p.starts_with("PD2Resurrected.mpq/") {
+            "data"
+        } else {
+            "core"
+        }
+    };
+    let names = ["config", "core", "data"];
+    let id = if packed {
+        "pd2r-real-packed-1"
+    } else {
+        "pd2r-real-loose-1"
+    };
+    for f in &mut files {
+        let path = f["path"].as_str().unwrap().to_owned();
+        f["pack"] = json!(names.iter().position(|n| *n == group(&path)).unwrap());
+    }
+    let mut packs = Vec::new();
+    let mut packs_json = Vec::new();
+    for name in names {
+        let members: BTreeMap<String, Vec<u8>> = (payload.iter())
+            .filter(|(p, _)| group(p) == name)
+            .map(|(p, b)| (p.clone(), b.clone()))
+            .collect();
+        let mut canonical = String::from("d2r-pack-content-v1\n");
+        for (path, bytes) in &members {
+            canonical.push_str(&format!("{path}\t{}\t{}\n", bytes.len(), hex(bytes)));
+        }
+        let cid = hex(canonical.as_bytes());
+        let bytes = archive("PD2Resurrected", &members, &[], None);
+        packs_json.push(json!({
+            "name": name,
+            "content_id": cid,
+            "archive": {
+                "url": format!("{FIXTURE_HOST}/pd2r/{id}/pack-{cid}.7z"),
+                "format": "7z",
+                "size": bytes.len(),
+                "sha256": hex(&bytes),
+                "file_count": members.len(),
+                "total_size": members.values().map(Vec::len).sum::<usize>(),
+            }
+        }));
+        packs.push(bytes);
+    }
+    doc["schema_version"] = json!(4);
+    doc["release_id"] = json!(id);
+    doc["display_version"] = json!("0.8.1");
+    doc.as_object_mut().unwrap().remove("archive");
+    doc["packs"] = json!(packs_json);
+    doc["files"] = json!(files);
+    let manifest_json = serde_json::to_vec_pretty(&doc).unwrap();
+    let manifest = ReleaseManifest::parse(&manifest_json)
+        .unwrap_or_else(|e| panic!("fixture {id} fails validation: {e:?}"));
+    FixtureRelease {
+        manifest,
+        manifest_json,
+        archive: Vec::new(),
+        packs,
+        payload,
+    }
 }
 
 /// A schema-3 release feed recommending each of `releases` (one per product).
@@ -637,6 +754,8 @@ pub fn add_unknown_plugin(root: &Path) -> Vec<u8> {
 pub enum Reply {
     /// 200 with this body.
     Body(Vec<u8>),
+    /// A release-scale fixture streamed off disk without copying it into RAM.
+    File(PathBuf),
     /// Announces the full length, sends `after` bytes, then closes cleanly.
     Truncated { body: Vec<u8>, after: usize },
     /// Waits, then answers with the inner reply.
@@ -856,6 +975,15 @@ fn respond(tls: &mut Tls, reply: Reply, port: u16) {
         Reply::Body(body) => {
             head(tls, "200 OK", "", body.len());
             let _ = tls.write_all(&body);
+        }
+        Reply::File(path) => {
+            if let Ok(mut file) = fs::File::open(path) {
+                let size = file.metadata().unwrap().len() as usize;
+                head(tls, "200 OK", "", size);
+                let _ = std::io::copy(&mut file, tls);
+            } else {
+                head(tls, "404 Fixture", "", 0);
+            }
         }
         Reply::Truncated { body, after } => {
             head(tls, "200 OK", "", body.len());

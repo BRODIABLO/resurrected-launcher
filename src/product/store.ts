@@ -16,7 +16,6 @@ export interface ProductData {
 export type ProductMap = Record<string, ProductData>;
 
 const empty: ProductData = { state: null, error: null, samples: [], backups: [] };
-const withRelease = PRODUCTS.filter((p) => p.hasRelease);
 
 const asError = (e: unknown): LauncherError =>
   isLauncherError(e) ? e : { code: "internal", message: e instanceof Error ? e.message : String(e) };
@@ -31,7 +30,7 @@ const startups = new WeakMap<LauncherApi, Promise<void>>();
 export function startup(api: LauncherApi): Promise<void> {
   let done = startups.get(api);
   if (!done) {
-    done = Promise.all(withRelease.map((p) => api.recoverProduct(p.id).catch(() => undefined))).then(() => {
+    done = Promise.all(PRODUCTS.map((p) => api.recoverProduct(p.id).catch(() => undefined))).then(() => {
       // A failed refresh is reported in state: every product's `catalog` says `failed`.
       api.refreshCatalog().catch(() => undefined);
     });
@@ -44,6 +43,8 @@ export function startup(api: LauncherApi): Promise<void> {
 export const CHECK_DEBOUNCE_MS = 30_000;
 /** How often an open launcher re-reads the feed (#282). */
 export const CHECK_INTERVAL_MS = 20 * 60_000;
+/** Within one step of an operation, progress re-reads state at most this often. */
+export const PROGRESS_REREAD_MS = 500;
 /** How long Play waits for the feed before launching what is installed (#282). */
 export const PLAY_CHECK_MS = 4_000;
 
@@ -167,19 +168,20 @@ export interface Products {
 }
 
 /**
- * Product state and progress for every product with a release. After startup recovery, re-reads
- * state on `product-state-changed`, `operation-progress` and `operation-outcome`, collects
+ * Product state and progress for every product. After startup recovery, re-reads
+ * state on `product-state-changed`, `operation-progress` (at once for a new step, else within
+ * `PROGRESS_REREAD_MS`) and `operation-outcome`, collects
  * progress events while an operation runs, and keeps clean-install backup locations until dismissed.
  */
 export function useProducts(api: LauncherApi): Products {
   const [products, setProducts] = useState<ProductMap>(() =>
-    Object.fromEntries(withRelease.map((p) => [p.id, empty])),
+    Object.fromEntries(PRODUCTS.map((p) => [p.id, empty])),
   );
 
   const refresh = useMemo(() => {
     const readAll = async () => {
       await Promise.all(
-        withRelease.map(async (p) => {
+        PRODUCTS.map(async (p) => {
           try {
             const state = await api.getProductState(p.id);
             setProducts((m) => ({
@@ -205,18 +207,34 @@ export function useProducts(api: LauncherApi): Products {
 
   useEffect(() => {
     const reread = () => void refresh();
+    // Counts arrive up to ten times a second and carry their own figures; a state read lists every
+    // process and checks files, so counts of one step share a re-read.
+    const steps = new Map<string, string>();
+    let later: ReturnType<typeof setTimeout> | undefined;
     const sub = subscribe(
       api.onStateChanged(reread),
       api.onProgress((event) => {
+        if (!PRODUCTS.some((p) => p.id === event.product_id)) return;
         setProducts((m) => {
           const cur = m[event.product_id];
           if (!cur) return m;
           const kept = cur.samples.filter((s) => s.event.kind === event.kind).slice(-30);
           return { ...m, [event.product_id]: { ...cur, samples: [...kept, { at: Date.now(), event }] } };
         });
-        reread();
+        const step = `${event.kind}/${event.phase}/${event.boundary}`;
+        if (steps.get(event.product_id) !== step) {
+          steps.set(event.product_id, step);
+          reread();
+        } else {
+          later ??= setTimeout(() => {
+            later = undefined;
+            reread();
+          }, PROGRESS_REREAD_MS);
+        }
       }),
       api.onOutcome((o) => {
+        if (!PRODUCTS.some((p) => p.id === o.product_id)) return;
+        steps.delete(o.product_id);
         if (o.status === "succeeded" && o.report.clean_install_backups.length > 0) {
           const backups = o.report.clean_install_backups;
           setProducts((m) => (m[o.product_id] ? { ...m, [o.product_id]: { ...m[o.product_id], backups } } : m));
@@ -227,6 +245,7 @@ export function useProducts(api: LauncherApi): Products {
     reread();
     const unwatch = shareWatch(api);
     return () => {
+      clearTimeout(later);
       sub.stop();
       unwatch();
     };

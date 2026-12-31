@@ -434,12 +434,20 @@ pub fn extract(
 ///
 /// Staging left behind, errors and `progress` (over the packs' bytes together)
 /// are as for [`extract`].
+///
+/// `source`: a release of another product whose pack `i` is the same asset as
+/// `manifest`'s (Alpha League's packs are Standard's). That pack is checked against
+/// `source`'s listing and its `<source folder>.mpq` lands as `<mod folder>.mpq`;
+/// files whose bytes differ between the two (the `modinfo.json` files) then fail
+/// [`verify_staging`] unless the caller replaces them.
+#[allow(clippy::too_many_arguments)]
 pub fn extract_packs(
     seven_zip: &SevenZip,
     manifest: &ReleaseManifest,
     packs: &[usize],
     paths: &TransactionPaths,
     local_root: Option<&Path>,
+    source: Option<&ReleaseManifest>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), LauncherError> {
@@ -455,8 +463,14 @@ pub fn extract_packs(
             .ok_or_else(|| internal(format!("the release has no pack {i}")))?;
         let archive = paths.pack(&pack.archive);
         let kind: Kind = pack.archive.format.into();
-        validate(&seven_zip.list(&archive, kind)?, &pack.inventory, top)?;
-        listed.push((archive, kind, pack.archive.size));
+        let (listing, from) = match source.and_then(|s| s.packs.get(i).map(|p| (s, p))) {
+            Some((s, p)) if p.archive.sha256 == pack.archive.sha256 => {
+                (&p.inventory, s.mod_folder())
+            }
+            _ => (&pack.inventory, top),
+        };
+        validate(&seven_zip.list(&archive, kind)?, listing, from)?;
+        listed.push((archive, kind, pack.archive.size, from));
     }
     // Clean install copies what no fetched pack holds from the live root; those
     // bytes count toward unpacking too.
@@ -472,10 +486,11 @@ pub fn extract_packs(
         None => 0,
     };
     let total = listed.iter().map(|l| l.2).sum::<u64>() + local;
+    let mpq = |folder: &str| format!("{folder}.mpq");
     let mut done = 0;
     fs::create_dir(staging).map_err(|e| io_error("creating staging", staging, e))?;
     let result = (|| {
-        for (archive, kind, size) in &listed {
+        for (archive, kind, size, from) in &listed {
             if fs::symlink_metadata(&unpack).is_ok() {
                 fs::remove_dir_all(&unpack).map_err(|e| io_error("removing", &unpack, e))?;
             }
@@ -483,7 +498,12 @@ pub fn extract_packs(
             let mut unpacked = |pct| progress(done + size * pct / 100, total);
             seven_zip.extract_all(archive, *kind, &unpack, cancel, &mut unpacked)?;
             done += size;
-            merge(&unpack.join(top), staging)?;
+            let tree = unpack.join(from);
+            if *from != top && fs::symlink_metadata(tree.join(mpq(from))).is_ok() {
+                fs::rename(tree.join(mpq(from)), tree.join(mpq(top)))
+                    .map_err(|e| io_error("renaming", &tree, e))?;
+            }
+            merge(&tree, staging)?;
             fs::remove_dir_all(&unpack).map_err(|e| io_error("removing", &unpack, e))?;
         }
         for d in manifest.inventory.empty_dirs() {

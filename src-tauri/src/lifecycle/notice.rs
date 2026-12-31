@@ -28,7 +28,8 @@ pub const TEXT: &str = "Still running in the tray. Downloads and update checks c
 
 /// The icon the toast shows, written next to the marker for the registry's `IconUri`.
 const ICON_FILE: &str = "notice-icon.png";
-const ICON: &[u8] = include_bytes!("../../icons/128x128.png");
+/// On a dark square: Windows inverts a one-colour transparent icon here (#436).
+const ICON: &[u8] = include_bytes!("../../icons/notice.png");
 
 /// What one attempt did.
 #[derive(Debug, PartialEq, Eq)]

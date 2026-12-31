@@ -1,37 +1,62 @@
-/* Launcher design tokens, copied from docs/specs/launcher-ui.md ("Tokens").
+/* Launcher design tokens, from docs/specs/launcher-ui.md ("Tokens"). The palette, corners, easing and
+   durations are the website's (resurrected-web: DESIGN.md, site/themes.css, site/styles.css).
    Every colour in the frontend comes from here. */
 :root {
-  --bg: #101011;
-  --panel: #1d1d1e;
-  --text: #f4f1ed;
+  --bg: #0a0a0a;
+  --panel: #141112;
+  --text: #fbf8f5;
+  --hero-copy: #ddd6d3;
   --muted: #b1adac;
   --accent: #e3353d;
-  --line: #353233;
-  --button: #c72d37;
-  --button-hover: #e0303b;
   --detail: #eb626b;
-  --rail: #0b0b0c;
-  --ribbon: #b52b35;
-  --focus: #fff;
-  --rule: #ffffff24;
-  --hero-copy: #cbc3c2;
+  --link: #ffc5c5;
+  --focus: #ffd0d2;
+  --button: #c72d37;
+  --button-hover: #ab2029;
+  --line: #272626;
+  --edge: #6f6e6d;
+  --control: #0f0d0e;
+  --hover: #242122;
+  --fill: #353233;
 }
 
-/* Implementation tokens: translucent layers named in the spec (tabs frame, dialog backdrop) and
-   the hero gradient stops. Same rule: every colour comes from this file. */
+/* Implementation tokens: translucent layers and the hero gradient stops. Same rule: every colour
+   comes from this file. */
 :root {
-  --frame: #101011b3; /* tabs frame: --bg at 70% */
+  --frame: #0a0a0aeb; /* tabs and header controls over art: --bg at 92% */
   --backdrop: #000000b3; /* dialog backdrop */
-  --scrim: #101011d9; /* notice panel over art: --bg at 85% */
-  --shade: #101011cc; /* hero gradient stop: --bg at 80% */
-  --clear: #10101100; /* hero gradient end: --bg at 0% */
-  --hover-tint: #ffffff0f; /* selected radio row */
-  --white: #fff; /* text on --button and --ribbon */
-  --wordmark: #81614a; /* median of the logo RESURRECTED line pixels */
-  --button-coral: #cc4a3f; /* primary button gradient end (white text 4.55:1, AA) */
-  --button-hover-coral: #cf483d; /* hover gradient end (white text 4.52:1, AA) */
-  --glow: #e3353d59; /* primary button outer glow: --accent at 35% */
-  --glow-hover: #e3353d8c; /* hover glow: --accent at 55% */
+  --scrim: #0a0a0ae6; /* notices and news over art: --bg at 90% */
+  --shade: #0a0a0acc; /* hero gradient stop: --bg at 80% */
+  --clear: #0a0a0a00; /* hero gradient end: --bg at 0% */
+  --white: #fff; /* text on --button */
+  --raised: #1b1819; /* cards on the Settings dialog, itself --control */
+  --veil: #0000009e; /* behind Settings */
+  --signed-in: #2fa36b; /* the dot on a signed-in avatar */
+  --shadow: #00000088; /* under menus, dialogs, toasts and names */
+}
+
+/* Corners: controls, panels, and rows inside either. */
+:root {
+  --r-item: 6px;
+  --r-control: 8px;
+  --r-panel: 12px;
+  --pop-shadow: 0 12px 34px var(--shadow);
+}
+
+/* Sidebar marks, matched to the approved brand sheet. The files in src/art/mark-*.svg use these values. */
+:root {
+  --mark-red: #eb2e33; /* the swirl */
+  --mark-ivory: #f2eee6; /* PD2R */
+  --mark-ice-light: #a0c6e3; /* EOD, light to shadow */
+  --mark-ice: #73a0c7;
+  --mark-ice-low: #4a7aa2;
+  --mark-ice-shade: #3a668c;
+  --mark-crimson: #dc2b3d; /* Classic, light to shadow */
+  --mark-crimson-mid: #c62437;
+  --mark-crimson-low: #a5192a;
+  --mark-crimson-shade: #8f1625;
+  --mark-crimson-deep: #77121e;
+  --sheen: #ffffff59; /* the light that crosses a mark on hover */
 }
 
 /* Type scale for dialogs. */
@@ -41,14 +66,15 @@
   --text-title: 24px;
 }
 
-/* Motion tokens (issue 204). Every duration and easing in the frontend comes from here; the same
-   durations are mirrored in src/ui/motion.tsx (a test keeps the two equal). Animate transform and
-   opacity; reduced motion turns it all off in styles.css. */
+/* Motion tokens (issue 204), on the website's scale. Every duration and easing in the frontend comes
+   from here; the same durations are mirrored in src/ui/motion.tsx (a test keeps the two equal). Animate
+   transform and opacity; reduced motion turns it all off in styles.css. */
 :root {
-  --dur-fast: 150ms; /* hover, press, focus, menus, closing dialogs */
-  --dur-base: 200ms; /* dialogs, tabs, toasts, state changes */
-  --dur-slow: 300ms; /* progress, hero art and text, large surfaces */
-  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1); /* both ends eased: moves between states */
-  --ease-out: cubic-bezier(0, 0, 0.2, 1); /* entering */
+  --dur-fast: 140ms; /* hover, press, and everything that leaves */
+  --dur-base: 205ms; /* dialogs, menus, tabs and toasts arriving */
+  --dur-slow: 300ms; /* progress, hero art, large surfaces */
+  --dur-glide: 480ms; /* sidebar marks only: the long settle after a quick start */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* entering and hover: fast start, soft landing, no bounce */
   --ease-in: cubic-bezier(0.4, 0, 1, 1); /* leaving */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1); /* progress and scrolling: both ends eased */
 }

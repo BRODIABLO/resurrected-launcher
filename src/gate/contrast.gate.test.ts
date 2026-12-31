@@ -62,10 +62,12 @@ const isLarge = (decl: Record<string, string>) => {
 };
 
 const BG = tokens["--bg"];
+const PANEL = tokens["--panel"];
+const HOVER = tokens["--hover"];
 
 describe("Patch Notes contrast (WCAG 2.2 AA, on --bg)", () => {
   it("--bg is the page background and the top fade", () => {
-    expect(BG).toBe("#101011");
+    expect(BG).toBe("#0a0a0a");
     expect(rule(product, ".fade").background).toContain("var(--bg)");
   });
 
@@ -87,9 +89,11 @@ describe("Patch Notes contrast (WCAG 2.2 AA, on --bg)", () => {
     expect(ratio(fg, BG)).toBeGreaterThanOrEqual(need);
   });
 
-  // Section boxes are outlined only, so their text sits on --bg too (#128 design pass).
-  it("section boxes, the table of contents and quotes: every colour on --bg", () => {
-    expect(rule(product, ".notes-box").background).toBeUndefined();
+  // Section boxes and the table of contents sit on --panel, and a hovered row on --hover, the lightest of the three.
+  it("section boxes, the table of contents and quotes: every colour on its surface", () => {
+    expect(token(rule(product, ".notes-box").background)).toBe(PANEL);
+    expect(token(rule(product, ".notes-toc").background)).toBe(PANEL);
+    expect(token(rule(product, ".notes-toc li button:hover").background)).toBe(HOVER);
     const colour = (selector: string) => token(rule(product, selector).color);
     for (const selector of [
       ".notes-heading",
@@ -100,12 +104,12 @@ describe("Patch Notes contrast (WCAG 2.2 AA, on --bg)", () => {
       ".notes-toc li button",
       ".notes-toc li button:hover",
     ]) {
-      expect(ratio(colour(selector), BG), selector).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(colour(selector), HOVER), selector).toBeGreaterThanOrEqual(4.5);
     }
     // Non-text marks: 3:1.
-    expect(ratio(colour(".notes-box li::marker"), BG)).toBeGreaterThanOrEqual(3);
-    expect(ratio(colour(".notes-toc-icon"), BG)).toBeGreaterThanOrEqual(3);
-    expect(ratio(colour(".notes-quote p::before"), BG)).toBeGreaterThanOrEqual(3);
+    expect(ratio(colour(".notes-box li::marker"), PANEL)).toBeGreaterThanOrEqual(3);
+    expect(ratio(colour(".notes-toc-icon"), HOVER)).toBeGreaterThanOrEqual(3);
+    expect(ratio(colour(".notes-quote p::before"), PANEL)).toBeGreaterThanOrEqual(3);
   });
 
   it("release titles inherit --text and pass as large text", () => {
@@ -116,25 +120,35 @@ describe("Patch Notes contrast (WCAG 2.2 AA, on --bg)", () => {
     expect(ratio(tokens["--text"], BG)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("selected tab: --text on --panel, frame translucent over --bg", () => {
+  it("selected tab: --text on the thumb, frame translucent over --bg", () => {
     const selected = rule(product, '.tabs [role="tab"][aria-selected="true"]');
-    expect(ratio(token(selected.color), token(selected.background))).toBeGreaterThanOrEqual(4.5);
-    // Unselected tabs sit on the frame (--bg at 70%) over --bg, which is --bg itself.
+    expect(ratio(token(selected.color), token(rule(product, ".tabs::before").background))).toBeGreaterThanOrEqual(4.5);
+    // Unselected tabs sit on the frame (--bg at 92%) over --bg, which is --bg itself.
     expect(token(rule(product, ".tabs").background)).toBe(tokens["--frame"]);
   });
 
   it("the main action at top-left: white on --button", () => {
     const primary = rule(ui, ".btn.primary");
     expect(ratio(token(primary.color), token(primary.background))).toBeGreaterThanOrEqual(4.5);
-    // Matches the spec's measurements (Accessibility: white on --button 5.44, on --ribbon 6.25).
+    // Matches the spec's measurement (Accessibility: white on --button 5.44).
     expect(ratio(tokens["--white"], tokens["--button"])).toBeCloseTo(5.44, 1);
-    expect(ratio(tokens["--white"], tokens["--ribbon"])).toBeCloseTo(6.25, 1);
     expect(ratio(tokens["--white"], tokens["--button-hover"])).toBeGreaterThanOrEqual(4.5);
   });
 
   it("the scrollbar thumb is a 3:1 UI component", () => {
     const thumb = rule(product, ".notes")["scrollbar-color"].split(/\s+/)[0];
     expect(ratio(token(thumb), BG)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("quiet buttons, links and hints on every surface", () => {
+    for (const surface of [BG, PANEL, HOVER]) {
+      for (const name of ["--text", "--hero-copy", "--muted", "--link", "--detail"]) {
+        expect(ratio(tokens[name], surface), `${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // A quiet button is told apart by its outline: 3:1 against what it sits on.
+    expect(token(rule(ui, ".btn.ghost")["border-color"])).toBe(tokens["--edge"]);
+    for (const surface of [BG, PANEL]) expect(ratio(tokens["--edge"], surface)).toBeGreaterThanOrEqual(3);
   });
 
   it("the focus ring (--focus) is a 3:1 indicator on --bg", () => {

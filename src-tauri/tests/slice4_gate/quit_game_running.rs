@@ -131,9 +131,18 @@ fn quit_leaves_the_game_running_and_the_next_launch_refuses_writes() {
         assert_eq!(code(start.unwrap_err()), "game_running", "start {kind}");
     }
     refused(&rig, "recover_product", json!({ "product_id": PRODUCT }));
-    refused(&rig, "choose_game_location", json!({}));
-    rig.invoke("detect_game_locations", json!({})).unwrap();
-    refused(&rig, "select_game_location", json!({ "index": 0 }));
+    refused(
+        &rig,
+        "choose_game_location",
+        json!({ "product_id": "pd2r" }),
+    );
+    rig.invoke("detect_game_locations", json!({ "product_id": "pd2r" }))
+        .unwrap();
+    refused(
+        &rig,
+        "select_game_location",
+        json!({ "product_id": "pd2r", "index": 0 }),
+    );
     // The tray's Update goes through the same check.
     let mut tray = lifecycle::Model::default();
     tray.click(rig.webview.app_handle(), "update:pd2r");

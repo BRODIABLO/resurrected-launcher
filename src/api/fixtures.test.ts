@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { journeyOf } from "../product/journey";
 import { createFixtureApi, SCENES, sceneByKey } from "./fixtures";
 import { FIXTURE_KEYS, selectApi } from "./index";
-import type { LauncherError } from "./types";
 
 const spec = readFileSync("docs/specs/launcher-ui.md", "utf8");
 const table = spec.slice(spec.indexOf("## Journey states"), spec.indexOf("## Motion"));
@@ -26,8 +25,6 @@ describe("fixtures", () => {
       "mod-missing": "repair-needed",
       "recovery-required": "blocked",
       "startup-failed-update": "update",
-      "save-breaking": "update",
-      "save-breaking-skipped": "update",
       "build-unsupported-update": "update",
       unpacking: "downloading",
       checking: "downloading",
@@ -35,14 +32,16 @@ describe("fixtures", () => {
       repair: "ready",
       manage: "ready",
       uninstall: "ready",
-      "coming-soon": "ready",
+      "coming-soon": "offline-empty",
       "quit-busy": "downloading",
       "ready-then-update": "ready",
       adopt: "install",
       "clean-install": "install",
     };
+    // "09-install" is 09's "install"; a product in pd2rX's D2R folder needs its own loader.
+    const named = (key: string) => key.replace(/^(09|classic)-/, "").replace("shared-loader", "loader-missing");
     for (const s of SCENES) {
-      expect(journeyOf(s.state, (s.progressAtEnd ? s.progress?.at(-1) : s.progress?.[0]) ?? null), s.key).toBe(overlays[s.key] ?? s.key);
+      expect(journeyOf(s.state, (s.progressAtEnd ? s.progress?.at(-1) : s.progress?.[0]) ?? null), s.key).toBe(overlays[s.key] ?? named(s.key));
     }
   });
 
@@ -72,29 +71,18 @@ describe("selectApi", () => {
 describe("fixture API (#74 bindings)", () => {
   it("selectGameLocation indexes the latest detectGameLocations reply", async () => {
     const api = createFixtureApi("d2r-missing");
-    await expect(api.selectGameLocation(0)).rejects.toMatchObject({ code: "invalid_request" });
-    const found = await api.detectGameLocations();
-    const chosen = await api.selectGameLocation(1);
+    await expect(api.selectGameLocation("pd2rx", 0)).rejects.toMatchObject({ code: "invalid_request" });
+    const found = await api.detectGameLocations("pd2rx");
+    const chosen = await api.selectGameLocation("pd2rx", 1);
     expect(chosen).toEqual(found[1]);
-    await expect(api.selectGameLocation(found.length)).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(api.selectGameLocation("pd2rx", found.length)).rejects.toMatchObject({ code: "invalid_request" });
     expect((await api.getProductState("pd2rx")).location).toEqual(found[1]);
   });
 
   it("selectGameLocation is refused while the game runs", async () => {
     const api = createFixtureApi("running");
-    await api.detectGameLocations();
-    await expect(api.selectGameLocation(0)).rejects.toMatchObject({ code: "game_running" });
-  });
-
-  it("a save-breaking update needs the acknowledgement", async () => {
-    const api = createFixtureApi("save-breaking");
-    const request = { product_id: "pd2rx", kind: "update" as const };
-    const inspection = await api.inspectOperation(request);
-    const refusal = await api.startOperation(request, inspection).catch((e: LauncherError) => e);
-    expect(refusal).toMatchObject({ code: "save_breaking_not_acknowledged" });
-    await api.startOperation({ ...request, acknowledge_save_breaking: true }, inspection);
-    expect((await api.getProductState("pd2rx")).running).toBe("update");
-    api.dispose();
+    await api.detectGameLocations("pd2rx");
+    await expect(api.selectGameLocation("pd2rx", 0)).rejects.toMatchObject({ code: "game_running" });
   });
 
   it("replays progress and advances one event per tick", async () => {
@@ -134,6 +122,6 @@ describe("fixture API (#74 bindings)", () => {
     expect(await api.openFolder("pd2rx", "saves")).toBe(false);
     expect(await api.openFolder("pd2rx", "product_plugins")).toBe(true);
     expect(await api.openFolder("pd2rx", "product_plugins")).toBe(false);
-    expect(await api.openFolder(null, "global_plugins")).toBe(true);
+    expect(await api.openFolder("pd2rx", "global_plugins")).toBe(true);
   });
 });

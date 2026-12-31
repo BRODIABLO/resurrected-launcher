@@ -3,15 +3,46 @@
 // on every journey state (both tabs), every Settings panel and every self-update phase with the flag
 // on, plus the spec's tab order, keyboard activation and Esc/focus return (jsdom has no layout).
 // The manual keyboard pass at 1280×720 and 1024×640 is a checklist in the gate PR.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SCENES } from "../api/fixtures";
+import { ApiContext } from "../api/context";
+import { createFixtureApi, SCENES as ALL_SCENES, type AccountFixture } from "../api/fixtures";
+import { PRODUCTS, productById } from "../products";
 import { SELF_UPDATE_FIXTURES } from "../selfupdate/api";
+import { Shell } from "../shell/Shell";
+import { ToastProvider } from "../ui/Toast";
 import { disposeAll, INDEX_HTML, mount, violations } from "./gate";
+
+let extraDispose: (() => void) | null = null;
+function mountWithAccount(account: AccountFixture) {
+  const api = createFixtureApi("ready", { tick: 60_000, account });
+  extraDispose = () => api.dispose();
+  render(
+    <ApiContext.Provider value={api}>
+      <ToastProvider>
+        <Shell product="pd2rx" />
+      </ToastProvider>
+    </ApiContext.Provider>,
+  );
+  return { api, user: userEvent.setup() };
+}
+
+async function openSettings(user: ReturnType<typeof mount>["user"]) {
+  const trigger = await screen.findByRole("button", { name: /^(Account|Settings|Signed in)/ });
+  await user.click(trigger);
+  if (trigger.getAttribute("aria-haspopup") === "menu") {
+    await user.click(screen.getByRole("menuitem", { name: /^Settings/ }));
+  }
+}
+
+const settingsPanel = () => within(screen.getByRole("dialog", { name: "Settings" })).getByRole("tabpanel");
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
+  extraDispose?.();
+  extraDispose = null;
   disposeAll();
 });
 
@@ -24,6 +55,8 @@ async function settled(open: string | undefined) {
   await waitFor(() => expect(document.querySelector(".page")).not.toBeNull());
 }
 
+// Only the products this fork offers.
+const SCENES = ALL_SCENES.filter((s) => !s.product || productById(s.product));
 const released = SCENES.filter((s) => s.key !== "coming-soon");
 
 describe("axe-core harness", () => {
@@ -63,27 +96,53 @@ describe("axe-core: every journey state, Patch Notes", () => {
   });
 });
 
-const PANELS = ["Game", "Launcher", "Folders and plugins", "Troubleshooting"];
+const PANELS = [...PRODUCTS.map((p) => p.short), "Launcher", "Troubleshooting"];
 
 describe("axe-core: every Settings panel", () => {
   it.each(PANELS)("%s", async (panel) => {
     const { user } = mount("ready");
     await screen.findByRole("tablist");
-    await user.click(screen.getByRole("button", { name: /^Settings/ }));
+    await openSettings(user);
     await user.click(screen.getByRole("tab", { name: panel }));
-    expect(screen.getByRole("tabpanel")).toBeTruthy();
-    await screen.findByText(/build 3\.3\.0|Start with Windows|pd2rX plugins|Export diagnostics…/);
+    await within(settingsPanel()).findByText(/Diablo II: Resurrected location|Start with Windows|Export diagnostics…/);
     expect(await violations()).toEqual([]);
   });
 
   it("Export diagnostics review dialog", async () => {
     const { user } = mount("ready");
     await screen.findByRole("tablist");
-    await user.click(screen.getByRole("button", { name: /^Settings/ }));
+    await openSettings(user);
     await user.click(screen.getByRole("tab", { name: "Troubleshooting" }));
     await user.click(screen.getByRole("button", { name: /Export diagnostics/ }));
-    await screen.findByRole("dialog");
+    await screen.findByRole("dialog", { name: /Review diagnostics/ });
     await screen.findByText(/Launcher diagnostics \(fixture\)/);
+    expect(await violations()).toEqual([]);
+  });
+});
+
+describe("axe-core: top-right account menu (#363)", () => {
+  it("signed-in closed and open", async () => {
+    const { user } = mountWithAccount({ account: "signed_in" });
+    await screen.findByRole("tablist");
+    const trigger = await screen.findByRole("button", { name: "Signed in" });
+    expect(await violations()).toEqual([]);
+    await user.click(trigger);
+    await screen.findByRole("menu");
+    expect(await violations()).toEqual([]);
+  });
+
+  it("signed-out open", async () => {
+    const { user } = mountWithAccount({ account: "signed_out" });
+    await screen.findByRole("tablist");
+    await user.click(await screen.findByRole("button", { name: "Account" }));
+    await screen.findByRole("menu");
+    expect(await violations()).toEqual([]);
+  });
+
+  it("account unavailable (direct Settings button)", async () => {
+    mountWithAccount({ account: "unavailable" });
+    await screen.findByRole("tablist");
+    await screen.findByRole("button", { name: "Settings" });
     expect(await violations()).toEqual([]);
   });
 });
@@ -101,9 +160,9 @@ describe("axe-core: every self-update phase (flag on)", () => {
     async (phase) => {
       const { user } = mount("ready", { selfUpdate: phase });
       await screen.findByRole("tablist");
-      await user.click(screen.getByRole("button", { name: /^Settings/ }));
+      await openSettings(user);
       await user.click(screen.getByRole("tab", { name: "Launcher" }));
-      await within(screen.getByRole("tabpanel")).findByText("Launcher version");
+      await within(settingsPanel()).findByText("Launcher version");
       expect(await violations()).toEqual([]);
     },
   );
@@ -112,26 +171,29 @@ describe("axe-core: every self-update phase (flag on)", () => {
     const { user } = mount("downloading", { selfUpdate: "ready" });
     await screen.findByText(/Restarts after pd2rX finishes downloading/);
     expect(await violations()).toEqual([]);
-    await user.click(screen.getByRole("button", { name: /^Settings/ }));
+    await openSettings(user);
     await user.click(screen.getByRole("tab", { name: "Launcher" }));
     expect(await violations()).toEqual([]);
   });
 });
 
 describe("keyboard", () => {
-  it("tab order follows the spec: window controls → sidebar → tabs → action row → news", async () => {
+  it("tab order follows the spec: window controls → account menu → sidebar → tabs → action row → news", async () => {
     const { user } = mount("ready");
     await screen.findByText(/TCP\/IP co-op testing weekend/);
+    await screen.findByRole("button", { name: "Account" });
     const zone = (el: Element) =>
       el.closest(".window-controls, [aria-label='Window controls']")
         ? "window"
-        : el.closest("nav, .sidebar, [aria-label='Products']")
-          ? "sidebar"
-          : el.closest("[role=tablist]")
-            ? "tabs"
-            : el.closest("[aria-label='News']")
-              ? "news"
-              : "main";
+        : el.closest(".account-menu-wrap")
+          ? "account"
+          : el.closest("nav, .sidebar, [aria-label='Products']")
+            ? "sidebar"
+            : el.closest("[role=tablist]")
+              ? "tabs"
+              : el.closest("[aria-label='News']")
+                ? "news"
+                : "main";
     const zones: string[] = [];
     for (let i = 0; i < 20; i++) {
       await user.tab();
@@ -140,7 +202,7 @@ describe("keyboard", () => {
     }
     // One pass in order; the tab cycle may wrap back to the window controls at the end.
     const pass = zones.slice(0, zones.indexOf("news") + 1);
-    expect(pass).toEqual(["window", "sidebar", "tabs", "main", "news"]);
+    expect(pass).toEqual(["window", "account", "sidebar", "tabs", "main", "news"]);
   });
 
   it("every journey state's main action is reachable by keyboard and activates with Enter", async () => {
@@ -155,13 +217,13 @@ describe("keyboard", () => {
   it("Esc closes a dialog and returns focus to its opener", async () => {
     const { user } = mount("ready");
     await screen.findByRole("tablist");
-    await user.click(screen.getByRole("button", { name: /^Settings/ }));
+    await openSettings(user);
     await user.click(screen.getByRole("tab", { name: "Troubleshooting" }));
     const opener = screen.getByRole("button", { name: /Export diagnostics/ });
     await user.click(opener);
-    await screen.findByRole("dialog");
+    await screen.findByRole("dialog", { name: /Review diagnostics/ });
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Review diagnostics/ })).toBeNull());
     expect(document.activeElement).toBe(opener);
   });
 });

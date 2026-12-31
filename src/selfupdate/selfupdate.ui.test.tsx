@@ -35,9 +35,10 @@ function mount(phase: string, scene = "ready", tick = 20, prepare?: (api: Fixtur
 }
 
 async function openLauncherSettings(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: /^Settings/ }));
+  await user.click(await screen.findByRole("button", { name: /^Account/ }));
+  await user.click(screen.getByRole("menuitem", { name: /^Settings/ }));
   await user.click(screen.getByRole("tab", { name: "Launcher" }));
-  return screen.getByRole("tabpanel");
+  return within(screen.getByRole("dialog", { name: "Settings" })).getByRole("tabpanel");
 }
 
 /**
@@ -56,7 +57,7 @@ const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 const notifications = () => screen.getByRole("region", { name: "Notifications" });
-const settingsItem = () => screen.getByRole("button", { name: /^Settings/ });
+const accountTrigger = () => screen.getByRole("button", { name: /^Account/ });
 const names = (a: SelfUpdateFixtureApi) => a.calls.map((c) => c.name);
 
 beforeEach(() => localStorage.clear());
@@ -88,7 +89,7 @@ describe("self-update flag", () => {
     render(<App search="?fixture=ready&selfupdate=ready" dev />);
     await screen.findByText(/Ready · alpha/);
     expect(within(notifications()).queryByText(/launcher/i)).toBeNull();
-    expect(settingsItem().textContent).toBe("Settings");
+    expect((await screen.findByRole("button", { name: /^Account/ })).textContent).toBe("Account");
     const panel = await openLauncherSettings(user);
     expect(within(panel).getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Start with Windows"]);
     expect(within(panel).queryByText("Launcher version")).toBeNull();
@@ -163,17 +164,19 @@ describe("toasts", () => {
     ]);
     await advance(TOAST_MS * 3);
     expect(within(notifications()).getByText("Launcher 1.3.0 is ready")).toBeTruthy();
-    expect(settingsItem().textContent).toBe("Settings");
+    expect(accountTrigger().textContent).toBe("Account");
 
     await user.click(within(toast).getByRole("button", { name: "Later" }));
     expect(within(notifications()).queryByText("Launcher 1.3.0 is ready")).toBeNull();
-    expect(screen.getByRole("img", { name: "launcher update" })).toBeTruthy();
-    expect(settingsItem().getAttribute("aria-label") ?? settingsItem().textContent).toMatch(/Settings/);
+    expect(within(accountTrigger()).getByRole("img", { name: "launcher update" })).toBeTruthy();
 
-    await user.click(settingsItem());
+    await user.click(accountTrigger());
+    const menuSettings = screen.getByRole("menuitem", { name: /^Settings/ });
+    expect(within(menuSettings).getByRole("img", { name: "launcher update" })).toBeTruthy();
+    await user.click(menuSettings);
     expect(screen.queryByRole("img", { name: "launcher update" })).toBeNull();
     // Leaving Settings doesn't bring it back.
-    await user.click(screen.getByRole("button", { name: /pd2rX/ }));
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("img", { name: "launcher update" })).toBeNull();
   });
 
@@ -321,7 +324,7 @@ describe("toasts", () => {
     await advance(20 * 3);
     expect(names(su)).toContain("download");
     expect(within(notifications()).queryByText(/Launcher/)).toBeNull();
-    expect(settingsItem().textContent).toBe("Settings");
+    expect(accountTrigger().textContent).toBe("Account");
     // Ready arrives once the download finishes (four 20 ms steps, then ready).
     await advance(20);
     expect(within(notifications()).getByText("Launcher 1.3.0 is ready")).toBeTruthy();
@@ -349,7 +352,21 @@ describe("toasts", () => {
     expect(within(updated).getAllByRole("button").map((b) => b.textContent)).toEqual(["What's new", "Dismiss"]);
     await advance(TOAST_MS);
     expect(within(notifications()).queryByText("Updated to launcher 1.3.0")).toBeNull();
-    expect(settingsItem().textContent).toBe("Settings");
+    expect(accountTrigger().textContent).toBe("Account");
+  });
+
+  it("Settings is hidden by the restarting screen and comes back on the same section", async () => {
+    useFakeClock();
+    const { user } = mount("ready");
+    await settle();
+    await user.click(accountTrigger());
+    await user.click(screen.getByRole("menuitem", { name: /^Settings/ }));
+    await user.click(screen.getByRole("tab", { name: "Launcher" }));
+    await user.click(within(screen.getByRole("tabpanel", { name: "Launcher" })).getByRole("button", { name: "Restart to update" }));
+    expect(screen.getByText("Updating the launcher…")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    await advance(100);
+    expect(screen.getByRole("tab", { name: "Launcher" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("updated with release notes opens What's new once, instead of the Updated toast (#189)", async () => {

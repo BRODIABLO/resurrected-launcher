@@ -36,6 +36,9 @@ pub(crate) fn start(
     // A process-local control for comparing the same packaged launcher in Slot 5.
     if manifest.product_id.0 != "pd2r"
         || std::env::var_os("RESURRECTED_PD2R_READ_AHEAD").as_deref() == Some("0".as_ref())
+        || product_root(&game_root, &manifest)
+            .join(format!("{}.mpq", manifest.mod_folder()))
+            .is_file()
     {
         return None;
     }

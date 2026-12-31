@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -199,6 +199,8 @@ fn require_public(url: &str, public_only: bool) -> Result<(), LauncherError> {
 pub struct Downloader {
     agent: ureq::Agent,
     public_only: bool,
+    /// [`Downloader::local`]: the one file every archive comes from; never the network.
+    local: Option<PathBuf>,
     /// Tests only: replaces the whole-request deadline.
     #[cfg(test)]
     deadline_override: Option<Duration>,
@@ -243,8 +245,20 @@ impl Downloader {
         Self {
             agent,
             public_only: false,
+            local: None,
             #[cfg(test)]
             deadline_override: None,
+        }
+    }
+
+    /// A downloader that copies every archive from `archive`, a file in the
+    /// launcher's own data, with the same size and SHA-256 checks as a download,
+    /// and never touches the network (#338): a missing or wrong file fails, with
+    /// no fallback download.
+    pub fn local(archive: PathBuf) -> Self {
+        Self {
+            local: Some(archive),
+            ..Self::new()
         }
     }
 
@@ -256,6 +270,9 @@ impl Downloader {
     ) -> Result<ureq::http::Response<ureq::Body>, LauncherError> {
         #[cfg(test)]
         let deadline = self.deadline_override.unwrap_or(deadline);
+        if self.local.is_some() {
+            return Err(failed("this source is local only; nothing is downloaded"));
+        }
         let mut url = url.to_owned();
         for _ in 0..=MAX_REDIRECTS {
             require_https(&url)?;
@@ -335,7 +352,10 @@ impl Downloader {
             size: source.size,
             sha256: &source.sha256,
         };
-        let result = self.download_to(&source.url, partial, expect, cancel, progress);
+        let result = match &self.local {
+            Some(file) => copy_to(file, partial, expect, cancel, progress),
+            None => self.download_to(&source.url, partial, expect, cancel, progress),
+        };
         if result.is_err() {
             let _ = fs::remove_file(partial);
         }
@@ -463,6 +483,47 @@ impl Downloader {
         }
         Ok((n, digest))
     }
+}
+
+/// [`Downloader::download_to`] from a local file: the copy, not the source, is
+/// what the size and SHA-256 checks cover, so a source changed meanwhile fails.
+fn copy_to(
+    src: &Path,
+    partial: &Path,
+    expect: Expect<'_>,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(u64, [u8; 32]), LauncherError> {
+    let Expect::Exact { size, sha256 } = expect else {
+        return Err(failed("a local source needs an exact size and hash"));
+    };
+    let meta = fs::symlink_metadata(src).map_err(|e| io_error("reading", src, e))?;
+    if !meta.is_file() || meta.len() != size {
+        return Err(mismatch(format!(
+            "{} is not the expected archive",
+            src.display()
+        )));
+    }
+    let mut from = File::open(src).map_err(|e| io_error("opening", src, e))?;
+    let mut file = File::create(partial).map_err(|e| io_error("creating", partial, e))?;
+    let read_failed = |e| io_error("reading", src, e);
+    let (n, digest) = pump(
+        &mut from,
+        Some(&mut file),
+        size,
+        size,
+        &read_failed,
+        cancel,
+        progress,
+    )?;
+    file.sync_all()
+        .map_err(|e| io_error("flushing", partial, e))?;
+    if n != size || &digest != sha256.as_bytes() {
+        return Err(mismatch(
+            "the local archive's size or SHA-256 does not match",
+        ));
+    }
+    Ok((n, digest))
 }
 
 fn nonzero(digest: [u8; 32]) -> Result<Sha256Digest, LauncherError> {
@@ -840,6 +901,7 @@ pub(crate) mod tests {
     fn every_download_hop_must_be_a_public_https_host() {
         for ok in [
             "https://github.com/synpoox/pd2-resurrected/releases/download/v1/a.7z",
+            "https://github.com/Project-Resurrected/pd2-resurrected/releases/download/v1/a.7z",
             "https://release-assets.githubusercontent.com/github-production-release-asset/1/x?sig=a%2Fb",
         ] {
             require_public(ok, true).unwrap();

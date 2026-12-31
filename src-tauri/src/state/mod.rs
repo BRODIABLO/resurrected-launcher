@@ -14,6 +14,7 @@ mod diagnostics;
 mod file;
 pub mod log;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -39,9 +40,15 @@ const FILE_RECORDS_DIR: &str = "installed-files";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
-    /// The selected D2R folder. Game validates that it holds D2R; State only
+    /// PD2R's D2R folder, and every product's until it gets its own
+    /// ([`Preferences::location_of`]). Game validates that it holds D2R; State only
     /// requires an absolute path.
     pub d2r_location: Option<PathBuf>,
+    /// The other products' own D2R folders: one folder holds one D2RLoader, and
+    /// products can need different ones. Left out of the file while empty, so
+    /// launchers from before this field still read it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub product_locations: BTreeMap<ProductId, PathBuf>,
     /// Off by default (launcher-ui.md, Settings → Launcher).
     pub start_with_windows: bool,
     /// On by default (#28).
@@ -54,6 +61,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             d2r_location: None,
+            product_locations: BTreeMap::new(),
             start_with_windows: false,
             download_launcher_updates_automatically: true,
             last_product: None,
@@ -82,9 +90,62 @@ fn check_d2r_location(p: &Path) -> Result<(), String> {
 }
 
 impl Preferences {
+    /// The D2R folder `product` uses.
+    pub fn location_of(&self, product: &ProductId) -> Option<&Path> {
+        self.product_locations
+            .get(product)
+            .or(self.d2r_location.as_ref())
+            .map(PathBuf::as_path)
+    }
+
+    /// Every D2R folder in use, each once.
+    pub fn locations(&self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = Vec::new();
+        let mut keys = Vec::new();
+        for p in self
+            .d2r_location
+            .iter()
+            .chain(self.product_locations.values())
+        {
+            let key = crate::game::detect::same_folder_key(p);
+            if !keys.contains(&key) {
+                keys.push(key);
+                found.push(p.clone());
+            }
+        }
+        found
+    }
+
+    /// Moves only `product` to `location`. PD2R's folder is what products without
+    /// their own use, so `others` are pinned to it before it changes. The very first
+    /// choice is every product's.
+    pub fn set_location(&mut self, product: &ProductId, location: &Path, others: &[ProductId]) {
+        if product.0 != crate::alpha::STANDARD_PRODUCT {
+            if self.d2r_location.is_some() {
+                self.product_locations
+                    .insert(product.clone(), location.to_path_buf());
+                return;
+            }
+        } else if let Some(old) = &self.d2r_location {
+            for p in others.iter().filter(|p| *p != product) {
+                self.product_locations
+                    .entry(p.clone())
+                    .or_insert_with(|| old.clone());
+            }
+        }
+        self.d2r_location = Some(location.to_path_buf());
+    }
+
     fn validate(&self) -> Result<(), String> {
-        if let Some(p) = &self.d2r_location {
+        for p in self
+            .d2r_location
+            .iter()
+            .chain(self.product_locations.values())
+        {
             check_d2r_location(p)?;
+        }
+        for id in self.product_locations.keys() {
+            check_text("product ID", &id.0)?;
         }
         if let Some(id) = &self.last_product {
             check_text("last product", &id.0)?;
@@ -109,11 +170,21 @@ pub struct InstalledRelease {
     /// written after `LiveVerified`); [`StateStore::mark_unverified`] sets `false`
     /// when a Repair starts, and that Repair's commit sets it back (#155).
     pub verified: bool,
+    /// Physical digest of the locally built archive after verifying its manifest entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packed_archive: Option<PackedArchive>,
     /// The D2R folder the release was installed into (#260). A record only applies
     /// while that folder is the selected location. `None` is a record from before
     /// this field; the launcher stamps it once it finds the product's folder there.
     #[serde(default)]
     pub d2r_location: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackedArchive {
+    pub size: u64,
+    pub sha256: Sha256Digest,
 }
 
 impl InstalledRelease {
@@ -351,10 +422,10 @@ impl StateStore {
         Ok(())
     }
 
-    /// The product's record, only while it describes the selected D2R location
+    /// The product's record, only while it describes the product's D2R location
     /// (#260): elsewhere the product is not installed.
     pub fn installed_release(&self, product: &ProductId) -> Option<&InstalledRelease> {
-        let loc = self.preferences.d2r_location.as_deref();
+        let loc = self.preferences.location_of(product);
         self.installed
             .iter()
             .find(|r| &r.product_id == product && loc.is_none_or(|l| r.is_at(l)))
@@ -401,23 +472,25 @@ impl StateStore {
     /// writes a fresh verified record, clears it. Nothing installed: no change.
     pub fn mark_unverified(&mut self, product: &ProductId) -> Result<(), LauncherError> {
         let mut installed = self.installed_for_write()?;
-        match installed.iter_mut().find(|r| &r.product_id == product) {
+        // The record of this location, not the first of several (#270).
+        let loc = self.preferences.location_of(product);
+        match installed
+            .iter_mut()
+            .find(|r| &r.product_id == product && loc.is_none_or(|l| r.is_at(l)))
+        {
             Some(r) if r.verified => r.verified = false,
             _ => return Ok(()),
         }
         self.save_installed(installed)
     }
 
-    /// Forgets the product's installed release at the selected D2R location (after
+    /// Forgets the product's installed release at its D2R location (after
     /// uninstall); other locations' records stay (#270). Unstamped records go too.
     pub fn remove_installed(&mut self, product: &ProductId) -> Result<(), LauncherError> {
         let mut installed = self.installed_for_write()?;
-        let loc = self.preferences.d2r_location.clone();
+        let loc = self.preferences.location_of(product);
         installed.retain(|r| {
-            &r.product_id != product
-                || loc
-                    .as_deref()
-                    .is_some_and(|l| r.d2r_location.is_some() && !r.is_at(l))
+            &r.product_id != product || loc.is_some_and(|l| r.d2r_location.is_some() && !r.is_at(l))
         });
         self.save_installed(installed)
     }
@@ -566,6 +639,7 @@ mod tests {
             manifest_sha256: sha256(release.as_bytes()),
             installed_at: 1_760_000_000,
             verified: true,
+            packed_archive: None,
             d2r_location: None,
         }
     }
@@ -586,10 +660,63 @@ mod tests {
     }
 
     #[test]
+    fn each_product_keeps_its_own_location() {
+        let [nine, classic] = ["project-09", "project-classic"].map(|p| ProductId(p.into()));
+        let all = [pd2r(), nine.clone(), classic.clone()];
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(absolute);
+        let mut p = Preferences::default();
+        let at = |p: &Preferences| all.clone().map(|id| p.location_of(&id).map(Path::to_owned));
+
+        // The first choice, from any product, is everyone's: as before for PD2R.
+        p.set_location(&nine, &a, &all);
+        assert_eq!(at(&p), [Some(a.clone()), Some(a.clone()), Some(a.clone())]);
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(
+            !json.contains("product_locations"),
+            "older launchers refuse it"
+        );
+
+        p.set_location(&nine, &b, &all);
+        assert_eq!(at(&p), [Some(a.clone()), Some(b.clone()), Some(a.clone())]);
+        // PD2R's own move leaves Classic, which shared its folder, where it was.
+        p.set_location(&pd2r(), &c, &all);
+        assert_eq!(at(&p), [Some(c.clone()), Some(b.clone()), Some(a.clone())]);
+        p.set_location(&classic, &d, &all);
+        assert_eq!(at(&p), [Some(c.clone()), Some(b.clone()), Some(d.clone())]);
+        // The internal Alpha product is PD2R's, wherever that is.
+        let alpha = ProductId(crate::alpha::ALPHA_PRODUCT.into());
+        assert_eq!(p.location_of(&alpha), Some(c.as_path()));
+        assert_eq!(p.locations(), [c, b, d]);
+    }
+
+    #[test]
+    fn repair_marks_only_the_record_of_the_products_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (absolute("a"), absolute("b"));
+        let mut store = StateStore::open(dir.path());
+        for l in [&a, &b] {
+            let mut r = record("pd2r-1");
+            r.d2r_location = Some(l.clone());
+            store.mark_installed(r).unwrap();
+        }
+        let mut prefs = store.preferences().clone();
+        prefs.set_location(&pd2r(), &b, &[]);
+        store.set_preferences(prefs).unwrap();
+        store.mark_unverified(&pd2r()).unwrap();
+        let verified: Vec<bool> = store
+            .installed_releases()
+            .iter()
+            .map(|r| r.verified)
+            .collect();
+        assert_eq!(verified, [true, false]);
+    }
+
+    #[test]
     fn preferences_persist_across_restart() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = Preferences {
             d2r_location: Some(absolute("Diablo II Resurrected")),
+            product_locations: [(ProductId("project-09".into()), absolute("D2R 1.3"))].into(),
             start_with_windows: true,
             download_launcher_updates_automatically: false,
             last_product: Some(pd2r()),

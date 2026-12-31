@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ComponentProps, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type ComponentProps, type RefObject } from "react";
 
 /** The motion durations in ms; keep equal to `--dur-*` in tokens.css (motion.test.tsx checks). */
-export const MOTION = { fast: 150, base: 200, slow: 300 } as const;
+export const MOTION = { fast: 140, base: 205, slow: 300 } as const;
 
 /** False under prefers-reduced-motion (and without matchMedia): nothing animates, so nothing waits. */
 export function motionAllowed(): boolean {
@@ -18,6 +18,14 @@ export const GHOST_MAX_MS = MOTION.slow + 100;
  * act immediately; the ghost can't be reached. Skipped under reduced motion.
  */
 export function useExitGhost(ref: RefObject<HTMLElement | null>, active = true, below = false): void {
+  // Read before the element leaves the DOM: a detached scroller, and so its copy, is back at the top.
+  const scrolled = useRef<number[]>([]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      scrolled.current = [...(el?.querySelectorAll("*") ?? [])].map((n) => n.scrollTop);
+    };
+  }, [ref, active]);
   useEffect(() => {
     const el = ref.current;
     const parent = el?.parentNode;
@@ -39,6 +47,9 @@ export function useExitGhost(ref: RefObject<HTMLElement | null>, active = true, 
         // stack by DOM order). Dialogs and menus stay last, on top.
         if (below) parent.insertBefore(ghost, parent.firstChild);
         else parent.appendChild(ghost);
+        ghost.querySelectorAll("*").forEach((n, i) => {
+          if (scrolled.current[i]) n.scrollTop = scrolled.current[i];
+        });
         const done = () => ghost.remove();
         if (below) {
           // A view switch never fades anything: the left view stays fully opaque beneath the new,

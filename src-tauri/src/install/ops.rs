@@ -11,15 +11,17 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use super::download::Downloader;
+use super::download::{Downloader, Fetched};
 use super::extract::{extract, extract_packs, verify_staging, SevenZip};
 use super::journal::{refuse_pending_journal, Paths};
 use super::lock::OperationLock;
+use super::packed;
 use super::paths::{pack_cache_exists, sibling_exists, TransactionPaths};
 use super::plan::{self, Conflict, Inspection, Request};
 use super::preflight::Host;
 use super::preserve::{walk, Files};
 use super::record::{self, Stamps};
+use super::reuse::{Seed, SeedMpq};
 use super::transaction::{self, Context, InstalledRecordSink, RecordChange, Recovery, Steps};
 use crate::catalog::ReleaseManifest;
 use crate::contract::{
@@ -54,6 +56,8 @@ pub struct Report {
     /// Every labelled clean-install backup beside the product root. They are never
     /// deleted by the launcher.
     pub clean_install_backups: Vec<PathBuf>,
+    /// Schema 4: pack bytes fetched over the network (cached packs excluded).
+    pub downloaded_bytes: u64,
 }
 
 fn lock(state: &Mutex<StateStore>) -> Result<MutexGuard<'_, StateStore>, LauncherError> {
@@ -218,9 +222,20 @@ struct OpSteps<'a> {
     insp: Inspection,
     /// What live verification read, for the installed-file record (#300).
     live: Stamps,
+    packed_prepared: bool,
+    /// A seeded install: the source and the target paths it supplies.
+    seed: Option<(&'a Seed<'a>, std::collections::BTreeSet<String>)>,
+    /// Optional copy-and-patch plan for a verified packed seed MPQ (#366).
+    seed_mpq: Option<SeedMpq>,
+    /// Pack bytes the download step fetched.
+    downloaded: u64,
 }
 
 impl Steps for OpSteps<'_> {
+    fn prepared_plan(&self) -> Option<&transaction::Plan> {
+        self.packed_prepared.then_some(&self.insp.plan)
+    }
+
     fn perform(&mut self, b: Boundary, paths: &Paths) -> Result<(), LauncherError> {
         let cancel = self.env.cancel;
         if cancel.load(Ordering::Relaxed) {
@@ -282,6 +297,8 @@ impl Steps for OpSteps<'_> {
                         .map_err(|e| super::journal::io_error("creating", tx.packs(), e))?;
                 }
                 let mut done = 0;
+                let started = std::time::Instant::now();
+                let mut downloaded = 0;
                 for &i in packs {
                     let a = &m.packs[i].archive;
                     let dest = tx.pack(a);
@@ -289,15 +306,27 @@ impl Steps for OpSteps<'_> {
                     sibling_exists(&dest, false)?;
                     let mut partial = dest.clone().into_os_string();
                     partial.push(".partial");
-                    self.env.downloader.fetch_verified(
+                    let fetched = self.env.downloader.fetch_verified(
                         a,
                         &dest,
                         Path::new(&partial),
                         cancel,
                         &mut |n, _| injector.bytes(done + n, total),
                     )?;
+                    if fetched == Fetched::Downloaded {
+                        downloaded += a.size;
+                    }
                     done += a.size;
                     injector.bytes(done, total);
+                }
+                self.downloaded = downloaded;
+                if packed::requested(self.req, &paths.root, self.insp.packed_source) {
+                    if let Ok(state) = lock(self.env.state) {
+                        state.log(&format!(
+                            "Packed MPQ source packs: {downloaded} bytes downloaded, {} bytes reused in {:.3}s",
+                            done - downloaded, started.elapsed().as_secs_f64()
+                        ));
+                    }
                 }
                 Ok(())
             }
@@ -316,12 +345,31 @@ impl Steps for OpSteps<'_> {
                     packs,
                     &tx,
                     local,
+                    self.seed.as_ref().map(|s| s.0.manifest),
                     cancel,
                     &mut unpacked,
-                )
+                )?;
+                match &self.seed {
+                    Some((seed, reusable)) => {
+                        injector.reusing();
+                        seed.fill(
+                            m,
+                            tx.staging(),
+                            reusable,
+                            self.seed_mpq.as_ref().map(|s| &s.deferred),
+                            cancel,
+                        )
+                    }
+                    None => Ok(()),
+                }
             }
             Boundary::StagedInventoryVerified => {
-                let inventory = staged_inventory(self.req, packs)?;
+                let inventory = staged_inventory(
+                    self.req,
+                    packs,
+                    self.seed.is_some(),
+                    self.seed_mpq.as_ref().map(|s| &s.deferred),
+                )?;
                 verify_staging(&tx, &inventory, cancel, &mut |d, t| injector.files(d, t))?;
                 // Recheck preservation right before the first live mutation; a file
                 // unchanged since the first inspection, by size and time, is not reread.
@@ -347,37 +395,110 @@ impl Steps for OpSteps<'_> {
                         p.carry_forward.clone(),
                     )
                 };
-                if moves(&fresh) != moves(&self.insp) {
+                if moves(&fresh) != moves(&self.insp)
+                    || fresh.packed_source != self.insp.packed_source
+                {
                     return Err(LauncherError::new(
                         ErrorCode::InventoryMismatch,
                         "the product folder changed during the operation",
                     ));
                 }
                 self.insp = fresh;
+                let prepared = match packed::prepare(
+                    self.req,
+                    paths,
+                    &mut self.insp,
+                    self.seed_mpq.as_ref(),
+                    cancel,
+                    self.env.host,
+                    injector,
+                ) {
+                    Ok(packed::Preparation::SeedFallback(error)) => {
+                        if let Ok(state) = lock(self.env.state) {
+                            state.log(&format!(
+                                "Seeded MPQ copy-and-patch failed, falling back to full repack: {}",
+                                error.message
+                            ));
+                        }
+                        if let (Some((seed, _)), Some(seed_mpq)) = (&self.seed, &self.seed_mpq) {
+                            injector.reusing();
+                            seed.fill_deferred(
+                                self.req.release,
+                                &paths.staging,
+                                &seed_mpq.deferred,
+                                cancel,
+                            )?;
+                        }
+                        packed::prepare(
+                            self.req,
+                            paths,
+                            &mut self.insp,
+                            None,
+                            cancel,
+                            self.env.host,
+                            injector,
+                        )
+                    }
+                    other => other,
+                };
+                match prepared {
+                    Ok(packed::Preparation::Packed(m)) => {
+                        self.packed_prepared = true;
+                        if let Ok(state) = lock(self.env.state) {
+                            state.log(&format!(
+                                "Packed MPQ: {} bytes, {:.3}s assembly, {:.3}s verification, mode={}",
+                                m.bytes,
+                                m.assembly.as_secs_f64(),
+                                m.verification.as_secs_f64(),
+                                m.method
+                            ));
+                        }
+                    }
+                    Ok(packed::Preparation::Unchanged) => {}
+                    Ok(packed::Preparation::LooseFallback(error)) => {
+                        if let Ok(state) = lock(self.env.state) {
+                            state.log(&format!(
+                                "Packing failed, using verified loose files: {}",
+                                error.message
+                            ));
+                        }
+                    }
+                    Ok(packed::Preparation::SeedFallback(error)) => return Err(error),
+                    Err(error) => return Err(error),
+                }
                 // Files move next: the record stops vouching until the commit rewrites it.
                 record::drop_record(&record_path(self.env.state, self.req)?)
             }
             Boundary::LiveVerified => {
                 // What moved to `B` is what was inspected; else roll back, putting it back.
                 // A real I/O error surfaces as itself.
-                let mut backup = Files::default();
+                if self.packed_prepared && self.insp.loose_tree {
+                    packed::check_tree(
+                        &paths.backup,
+                        self.req.installed.expect("migration baseline"),
+                        Some(&self.insp.expect_backup),
+                    )?;
+                }
                 let expect_backup = &self.insp.expect_backup;
-                plan::verify_live(
-                    &paths.backup,
-                    expect_backup,
-                    &mut backup,
-                    cancel,
-                    &mut |_, _| {},
-                )
-                .map_err(|e| {
-                    if e.code != ErrorCode::InventoryMismatch {
-                        return e;
-                    }
-                    LauncherError::new(
-                        ErrorCode::InventoryMismatch,
-                        "the product folder changed during the operation",
+                let verify_backup = || {
+                    let mut backup = Files::default();
+                    plan::verify_live(
+                        &paths.backup,
+                        expect_backup,
+                        &mut backup,
+                        cancel,
+                        &mut |_, _| {},
                     )
-                })?;
+                    .map_err(|e| {
+                        if e.code != ErrorCode::InventoryMismatch {
+                            return e;
+                        }
+                        LauncherError::new(
+                            ErrorCode::InventoryMismatch,
+                            "the product folder changed during the operation",
+                        )
+                    })
+                };
                 // A file the plan left in place that kept its size and time is not
                 // reread (#300). Repair rereads all; clean install swapped the root.
                 let kind = self.req.kind;
@@ -392,7 +513,35 @@ impl Steps for OpSteps<'_> {
                 let expect = &self.insp.expect;
                 // Cancel still rolls back here: nothing is committed before this step.
                 let mut progress = |d, t| injector.files(d, t);
-                plan::verify_live(&paths.root, expect, &mut files, cancel, &mut progress)?;
+                let mut verify_root =
+                    || plan::verify_live(&paths.root, expect, &mut files, cancel, &mut progress);
+                if self.packed_prepared && self.insp.packed_source.is_some() {
+                    // Both full physical hashes are mandatory before commit.
+                    // The backup and the newly activated file are independent.
+                    let hook = super::download::hash_hook();
+                    std::thread::scope(|scope| {
+                        let backup = std::thread::Builder::new()
+                            .spawn_scoped(scope, move || {
+                                super::download::on_hash_in_this_thread(hook);
+                                verify_backup()
+                            })
+                            .map_err(|e| {
+                                super::journal::io_error(
+                                    "starting backup verification",
+                                    &paths.backup,
+                                    e,
+                                )
+                            })?;
+                        let live = verify_root();
+                        backup.join().map_err(|_| {
+                            LauncherError::new(ErrorCode::Internal, "backup verification failed")
+                        })??;
+                        live
+                    })?;
+                } else {
+                    verify_backup()?;
+                    verify_root()?;
+                }
                 self.live = files.seen;
 
                 Ok(())
@@ -408,10 +557,29 @@ impl Steps for OpSteps<'_> {
 /// What staging must hold exactly: the whole inventory for schema 3 and clean
 /// install (staging becomes the live root), otherwise the members of the packs
 /// fetched plus every required empty dir. Only the planned entries move live.
-fn staged_inventory(req: &Request, packs: &[usize]) -> Result<ExpectedInventory, LauncherError> {
+/// A seeded install stages the whole inventory too.
+fn staged_inventory(
+    req: &Request,
+    packs: &[usize],
+    seeded: bool,
+    deferred: Option<&std::collections::BTreeSet<String>>,
+) -> Result<ExpectedInventory, LauncherError> {
     let m = req.release;
-    if m.packs.is_empty() || req.kind == OperationKind::CleanInstall {
-        return Ok(m.inventory.clone());
+    if m.packs.is_empty() || req.kind == OperationKind::CleanInstall || seeded {
+        return match deferred.filter(|d| !d.is_empty()) {
+            Some(deferred) => {
+                let files = m
+                    .inventory
+                    .files()
+                    .iter()
+                    .filter(|f| !deferred.contains(&f.path.as_str().to_uppercase()))
+                    .cloned()
+                    .collect();
+                ExpectedInventory::new(files, m.inventory.empty_dirs().to_vec())
+                    .map_err(|e| LauncherError::new(ErrorCode::Internal, e.to_string()))
+            }
+            None => Ok(m.inventory.clone()),
+        };
     }
     let files = packs
         .iter()
@@ -440,29 +608,36 @@ pub fn clean_install_backups(root: &Path) -> Vec<PathBuf> {
 }
 
 /// Runs one operation to commit. Refusals before any change:
-/// [`ErrorCode::CleanInstallConsentRequired`], [`ErrorCode::SaveBreakingNotAcknowledged`],
-/// [`ErrorCode::MandatorySettingConflict`], [`ErrorCode::InventoryMismatch`] (an
+/// [`ErrorCode::CleanInstallConsentRequired`], [`ErrorCode::MandatorySettingConflict`], [`ErrorCode::InventoryMismatch`] (an
 /// unknown file where the release needs a path), [`ErrorCode::RecoveryRequired`]
 /// (an interrupted transaction), and the guard, lock and preflight errors. A later
 /// failure or [`ErrorCode::Cancelled`] restores the previous installation; see
 /// [`transaction::run`].
 pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
+    run_seeded(env, req, None)
+}
+
+/// [`run`] for a schema-4 install or update that takes the files `seed`, another
+/// product's verified installation, has with the release's bytes, and downloads
+/// only the packs holding the rest (#352, #354). The seed is only read.
+pub fn run_seeded(env: &Env, req: &Request, seed: Option<&Seed>) -> Result<Report, LauncherError> {
     use OperationKind::*;
+    if let Some(seed) = seed {
+        if !matches!(req.kind, Install | Update)
+            || req.release.packs.is_empty()
+            || seed.manifest.product_id == req.release.product_id
+            || seed.root == plan::product_root(req.d2r, req.release)
+        {
+            return Err(LauncherError::new(
+                ErrorCode::InvalidRequest,
+                "only a schema-4 install or update takes files from another product",
+            ));
+        }
+    }
     if req.kind == CleanInstall && !req.consent_clean_install {
         return Err(LauncherError::new(
             ErrorCode::CleanInstallConsentRequired,
             "clean install needs explicit consent",
-        ));
-    }
-    // ADR 0001: warn and require acknowledgement; saves are never converted.
-    let installs_new = matches!(req.kind, Install | Update | CleanInstall);
-    if installs_new
-        && req.release.breaks_saves_from(req.installed, req.history)
-        && !req.acknowledge_save_breaking
-    {
-        return Err(LauncherError::new(
-            ErrorCode::SaveBreakingNotAcknowledged,
-            format!("{} is save-breaking", req.release.release_id),
         ));
     }
     let product_root = plan::product_root(req.d2r, req.release);
@@ -479,9 +654,56 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
     let op_lock = OperationLock::acquire(&guard)?;
     refuse_pending_journal(guard.root())?;
     TransactionPaths::of(&guard).refuse_links()?;
-    let trusted = plan::trusted_record(env.state, req)?.unwrap_or_default();
-    let insp = plan::inspect(env.state, req, guard.root(), trusted, &mut |_, _| {})?;
+    // Preview can use stamps. Migration itself must prove ownership from bytes.
+    let trusted = if req.kind == Update
+        && packed::supported(req.release)
+        && lock(env.state)?
+            .installed_release(&req.release.product_id)
+            .is_some_and(|r| r.packed_archive.is_none())
+    {
+        Stamps::new()
+    } else {
+        plan::trusted_record(env.state, req)?.unwrap_or_default()
+    };
+    let mut insp = plan::inspect(env.state, req, guard.root(), trusted, &mut |_, _| {})?;
     refuse(&insp.conflicts)?;
+    let (seed, seed_mpq) = match seed {
+        Some(seed) => {
+            env.injector.reusing();
+            let (reusable, mut seed_mpq) = seed.reusable(req.release, env.cancel)?;
+            let m = req.release;
+            let needed = |i: &usize| {
+                (m.packs[*i].inventory.files().iter())
+                    .any(|f| !reusable.contains(&f.path.as_str().to_uppercase()))
+            };
+            // Staging holds the whole inventory, so every pack with a file the seed
+            // lacks is fetched, even one an update would not otherwise need.
+            let size = |i: &usize| m.packs[*i].archive.size;
+            let dropped: u64 = insp.packs.iter().filter(|i| !needed(i)).map(size).sum();
+            let wanted: Vec<usize> = (0..m.packs.len()).filter(needed).collect();
+            let added: u64 = (wanted.iter())
+                .filter(|i| !insp.packs.contains(i))
+                .map(size)
+                .sum();
+            insp.packs = wanted;
+            let space = &mut insp.plan.space;
+            space.download = (space.download.saturating_sub(dropped)).saturating_add(added);
+            space.staging = space
+                .staging
+                .saturating_add(m.inventory.files().iter().map(|f| f.size).sum());
+            if !packed::requested(req, guard.root(), insp.packed_source) {
+                seed_mpq = None;
+            } else if let Some(plan) = seed_mpq.as_mut() {
+                for &i in &insp.packs {
+                    for f in m.packs[i].inventory.files() {
+                        plan.deferred.remove(&f.path.as_str().to_uppercase());
+                    }
+                }
+            }
+            (Some((seed, reusable)), seed_mpq)
+        }
+        None => (None, None),
+    };
     let preserved = insp.preserved.clone();
     let kept_files = !insp.plan.to_keep.is_empty();
     let sink = Records {
@@ -509,6 +731,10 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
         guard: &guard,
         insp,
         live: Stamps::new(),
+        packed_prepared: false,
+        seed,
+        seed_mpq,
+        downloaded: 0,
     };
     transaction::run(&guard, &op_lock, tx_plan, &mut steps, &ctx)?;
     if req.kind != Uninstall {
@@ -547,6 +773,7 @@ pub fn run(env: &Env, req: &Request) -> Result<Report, LauncherError> {
         product_root: root,
         preserved,
         remaining,
+        downloaded_bytes: steps.downloaded,
     })
 }
 

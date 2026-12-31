@@ -40,6 +40,27 @@ describe("live adapter", () => {
     ]);
   });
 
+  it("passes account and Alpha League commands through to native (#330)", async () => {
+    const live = createLiveApi();
+    invoke.mockResolvedValue(reply({ state: "signed_out" }));
+    expect(await live.getAccountStatus()).toEqual({ state: "signed_out" });
+    await live.signIn();
+    await live.signOut();
+    invoke.mockResolvedValue(reply(true));
+    expect(await live.cancelSignIn()).toBe(true);
+    invoke.mockResolvedValue(reply({ status: "eligible" }));
+    await live.getAlphaAccess();
+    expect(invoke.mock.calls.map((c) => c[0])).toEqual(["get_account_status", "sign_in", "sign_out", "cancel_sign_in", "get_alpha_access"]);
+    invoke.mockClear();
+    invoke.mockResolvedValue(reply({ state: "unavailable" }));
+    expect(await live.getAlphaLeagueStatus()).toEqual({ state: "unavailable" });
+    invoke.mockRejectedValue({ code: "not_signed_in", message: "the signed-in account changed" });
+    await expect(live.playAlpha()).rejects.toMatchObject({ code: "not_signed_in" });
+    invoke.mockResolvedValue(reply({ season: "s1" }));
+    expect(await live.getAlphaChallenges()).toEqual({ season: "s1" });
+    expect(invoke.mock.calls.map((c) => c[0])).toEqual(["get_alpha_league_status", "play_alpha", "get_alpha_challenges"]);
+  });
+
   it("unwraps Versioned replies and subscribes to the native events", async () => {
     const live = createLiveApi();
     invoke.mockResolvedValue(reply("rolled_back"));

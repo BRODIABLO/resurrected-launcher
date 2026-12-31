@@ -89,8 +89,6 @@ impl Rig {
             release_sha256: sha256(&release.manifest_json),
             installed,
             earlier: &[],
-            history: &[],
-            acknowledge_save_breaking: false,
             consent_clean_install: false,
         }
     }
@@ -478,101 +476,63 @@ fn update_keeps_and_reports_a_changed_file_the_new_release_drops() {
     assert_eq!(report.preserved, [rel(retired)]);
 }
 
+/// #350: a release flagged `save_breaking` updates with no acknowledgement and no
+/// refusal; the save's bytes are exactly what they were (no conversion).
 #[test]
-fn save_breaking_release_is_refused_without_acknowledgement_and_saves_are_untouched() {
+fn save_breaking_release_updates_without_acknowledgement_and_saves_are_untouched() {
     let rig = Rig::new();
     let (r2, m2) = rig.served(PD2R_2);
     let root = rig.game.installed(&r2);
     rig.run(&rig.request(Adopt, &r2, &m2, None)).unwrap();
     let save = add_save(&root);
     let (r3, m3) = rig.served(PD2R_3);
-    let before = tree(&root);
+    assert!(m3.saves.incompatibility_notice.is_some());
 
-    let insp = ops::inspect(
-        &rig.env(&NoFaults),
-        &rig.request(Update, &r3, &m3, Some(&m2)),
-    )
-    .unwrap();
-    assert!(insp.save_breaking_notice.is_some());
-    let refused = rig.run(&rig.request(Update, &r3, &m3, Some(&m2)));
-    assert_eq!(code(refused), ErrorCode::SaveBreakingNotAcknowledged);
-    assert_eq!(tree(&root), before);
-    assert_eq!(rig.archive_hits(&r3), 0);
-
-    let mut ack = rig.request(Update, &r3, &m3, Some(&m2));
-    ack.acknowledge_save_breaking = true;
-    rig.run(&ack).unwrap();
-    // The untouched config default moves to fixture 3's save format; the save's
-    // bytes are exactly what they were (no conversion).
+    rig.run(&rig.request(Update, &r3, &m3, Some(&m2))).unwrap();
     assert_eq!(tree(&root), with_file(release_tree(&r3), SAVE, &save));
     assert_eq!(rig.installed_release().as_deref(), Some(PD2R_3));
 }
 
-/// #213: a higher save format is refused without acknowledgement even when the
-/// target is not itself flagged `save_breaking`, and goes ahead with it.
+/// #350: an incompatible save format (a higher `save_format_version`) is no longer
+/// refused, and neither is a fresh install of a flagged release.
 #[test]
-fn higher_save_format_is_refused_without_acknowledgement() {
+fn incompatible_save_format_and_flagged_fresh_install_go_ahead() {
     let rig = Rig::new();
     let (r2, mut m2) = rig.served(PD2R_2);
     let root = rig.game.installed(&r2);
     m2.saves.save_format_version = Some(1);
     rig.run(&rig.request(Adopt, &r2, &m2, None)).unwrap();
     let (r3, mut m3) = rig.served(PD2R_3);
-    m3.saves.incompatibility_notice = None;
     m3.saves.save_format_version = Some(2);
-    let before = tree(&root);
-
-    let refused = rig.run(&rig.request(Update, &r3, &m3, Some(&m2)));
-    assert_eq!(code(refused), ErrorCode::SaveBreakingNotAcknowledged);
-    assert_eq!(tree(&root), before);
-
-    let mut ack = rig.request(Update, &r3, &m3, Some(&m2));
-    ack.acknowledge_save_breaking = true;
-    rig.run(&ack).unwrap();
+    rig.run(&rig.request(Update, &r3, &m3, Some(&m2))).unwrap();
     assert_eq!(rig.installed_release().as_deref(), Some(PD2R_3));
+    assert_eq!(tree(&root), release_tree(&r3));
+
+    let fresh = Rig::new();
+    let (r3, m3) = fresh.served(PD2R_3);
+    fresh.game.product_root(&r3);
+    fresh.run(&fresh.request(Install, &r3, &m3, None)).unwrap();
+    assert_eq!(fresh.installed_release().as_deref(), Some(PD2R_3));
 }
 
-/// #215: the release history reaches the check in `ops::run`, so a skipped
-/// save-breaking release is refused without acknowledgement even when the target
-/// declares the installed format and is not flagged. Only the history makes the
-/// target look breaking here; the run is not refused without it (target and
-/// installed formats match).
+/// #350: removing the save warning leaves clean-install consent in place, for a
+/// flagged release too.
 #[test]
-fn skipped_save_breaking_release_in_history_is_refused_without_acknowledgement() {
+fn clean_install_of_a_flagged_release_still_needs_consent() {
     let rig = Rig::new();
-    let (r2, mut m2) = rig.served(PD2R_2);
+    let (r2, m2) = rig.served(PD2R_2);
     let root = rig.game.installed(&r2);
-    m2.release_date = "2099-01-01".into();
-    m2.saves.save_format_version = Some(1);
     rig.run(&rig.request(Adopt, &r2, &m2, None)).unwrap();
-    let (r3, mut m3) = rig.served(PD2R_3);
-    m3.release_date = "2099-01-03".into();
-    m3.saves.incompatibility_notice = None;
-    m3.saves.save_format_version = Some(1);
-    let mut skipped = m3.clone();
-    skipped.release_id = "pd2r-skipped".into();
-    skipped.release_date = "2099-01-02".into();
-    skipped.saves.incompatibility_notice = Some("Saves break.".into());
-    let history = [skipped];
+    let (r3, m3) = rig.served(PD2R_3);
     let before = tree(&root);
 
-    for kind in [Update, CleanInstall] {
-        let mut req = rig.request(kind, &r3, &m3, Some(&m2));
-        req.history = &history;
-        req.consent_clean_install = true;
-        assert_eq!(
-            code(rig.run(&req)),
-            ErrorCode::SaveBreakingNotAcknowledged,
-            "{kind:?}"
-        );
-        assert_eq!(tree(&root), before);
-    }
+    let mut req = rig.request(CleanInstall, &r3, &m3, Some(&m2));
+    req.consent_clean_install = false;
+    assert_eq!(code(rig.run(&req)), ErrorCode::CleanInstallConsentRequired);
+    assert_eq!(tree(&root), before);
     assert_eq!(rig.archive_hits(&r3), 0);
-
-    let mut ack = rig.request(Update, &r3, &m3, Some(&m2));
-    ack.history = &history;
-    ack.acknowledge_save_breaking = true;
-    rig.run(&ack).unwrap();
+    req.consent_clean_install = true;
+    rig.run(&req).unwrap();
     assert_eq!(rig.installed_release().as_deref(), Some(PD2R_3));
 }
 

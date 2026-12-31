@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
+import { alphaProgressView } from "./AlphaPlay";
 import { Progress } from "./Progress";
 
 afterEach(cleanup);
@@ -30,6 +31,35 @@ describe("Progress fill", () => {
     const rule = /\n\.fill \{[^}]*\}/.exec(css)![0];
     expect(rule).toContain("clip-path: inset(0 calc((1 - var(--p)) * 100%) 0 0)");
     expect(rule).not.toContain("scale");
+  });
+});
+
+describe("indeterminate packing", () => {
+  it("omits '0 of 0 files' and percentage when files_total is 0", () => {
+    const view = alphaProgressView([
+      {
+        at: 0,
+        event: {
+          product_id: "pd2r-alpha",
+          kind: "install",
+          phase: "packing",
+          boundary: null,
+          bytes_done: null,
+          bytes_total: null,
+          files_done: 0,
+          files_total: 0,
+        },
+      },
+    ]);
+    expect(view.percent).toBeNull();
+    expect(view.detail).not.toMatch(/0 of 0/);
+    const { container } = render(
+      <Progress label={view.label} percent={view.percent} detail={view.detail} cancelLabel="In progress" hideCancel />,
+    );
+    expect(container.querySelector(".pct")).toBeNull();
+    expect(container.querySelector(".fill.indeterminate")).toBeTruthy();
+    expect(screen.getByText(/this can take a few minutes/)).toBeTruthy();
+    expect(screen.queryByText(/0 of 0 files/)).toBeNull();
   });
 });
 

@@ -115,8 +115,6 @@ impl Rig {
             release_sha256: sha256(&release.manifest_json),
             installed,
             earlier: &[],
-            history: &[],
-            acknowledge_save_breaking: false,
             consent_clean_install: false,
         }
     }

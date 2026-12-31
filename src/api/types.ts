@@ -5,6 +5,11 @@
 // Every native type has one definition, in `src/ipc.ts`; these are type-only re-exports, so
 // nothing here loads `@tauri-apps/api`.
 import type {
+  AccountStatus,
+  AlphaAccess,
+  AlphaChallenges,
+  AlphaLeagueStatus,
+  AlphaUpdateResult,
   DiagnosticsPreview,
   Folder,
   GameLocation,
@@ -22,6 +27,15 @@ import type {
 } from "../ipc";
 
 export type {
+  AccountStatus,
+  AlphaAccess,
+  AlphaChallenges,
+  AlphaKeptReason,
+  AlphaLeagueStatus,
+  AlphaStanding,
+  AlphaPublicStandings,
+  AlphaSync,
+  AlphaUpdateResult,
   CatalogState,
   DiagnosticsPreview,
   ErrorCode,
@@ -62,16 +76,17 @@ export interface LauncherApi {
   refreshCatalog(): Promise<void>;
 
   // D2R location (#60, #74)
-  detectGameLocations(): Promise<GameLocation[]>;
+  /** Valid D2R locations, this product's first. Selecting or choosing moves only this product. */
+  detectGameLocations(productId: string): Promise<GameLocation[]>;
   /** Selects entry `index` of the latest detectGameLocations() reply. */
-  selectGameLocation(index: number): Promise<GameLocation>;
-  chooseGameLocation(): Promise<GameLocation | null>;
-  openLoaderDownloadPage(): Promise<void>;
+  selectGameLocation(productId: string, index: number): Promise<GameLocation>;
+  chooseGameLocation(productId: string): Promise<GameLocation | null>;
+  openLoaderDownloadPage(productId: string): Promise<void>;
 
   // Patch Notes, folders, diagnostics, Start with Windows (#74)
   getReleaseNotes(productId: string): Promise<ReleaseNotes[]>;
   /** `true` when the call created the (plugins) folder. */
-  openFolder(productId: string | null, folder: Folder): Promise<boolean>;
+  openFolder(productId: string, folder: Folder): Promise<boolean>;
   previewDiagnostics(includeLog: boolean): Promise<DiagnosticsPreview>;
   saveDiagnostics(includeLog: boolean): Promise<boolean>;
   showDiagnosticsInFolder(): Promise<void>;
@@ -95,7 +110,20 @@ export interface LauncherApi {
   openProductPage(productId: string): Promise<void>;
   /** The project Discord (issue 135), from "Follow for updates on Discord" on products without a page. */
   openCommunityPage(): Promise<void>;
-  openSocialLink(link: "github" | "discord" | "kofi"): Promise<void>;
+  openSocialLink(link: "github" | "discord" | "kofi" | "account"): Promise<void>;
+
+  // Project account (#327, #328)
+  getAccountStatus(): Promise<AccountStatus>;
+  signIn(): Promise<AccountStatus>;
+  cancelSignIn(): Promise<boolean>;
+  signOut(): Promise<AccountStatus>;
+  getAlphaAccess(): Promise<AlphaAccess>;
+
+  // Alpha League play (#329 contract; live answers "unavailable" until it is connected)
+  getAlphaLeagueStatus(): Promise<AlphaLeagueStatus>;
+  playAlpha(): Promise<RunningGame>;
+  updateAlpha(): Promise<AlphaUpdateResult>;
+  getAlphaChallenges(): Promise<AlphaChallenges>;
 
   // Events
   onStateChanged(handler: () => void): Promise<Unlisten>;

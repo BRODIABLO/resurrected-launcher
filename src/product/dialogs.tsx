@@ -30,30 +30,31 @@ export function LocationDialog({ product, onClose }: { product: Product; onClose
 
   useEffect(() => {
     let live = true;
-    api.detectGameLocations().then(
+    api.detectGameLocations(product.id).then(
       (l) => live && setLocations(l),
       () => live && setLocations([]),
     );
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, product.id]);
+
+  /** Why the location can't change now, or `other`. */
+  const refusal = (e: unknown, other: string) => {
+    const code = isLauncherError(e) ? e.code : null;
+    if (code === "game_running") return "Quit the game to change this.";
+    if (code === "operation_in_progress") return "Wait for the running operation to finish, then try again.";
+    return other;
+  };
 
   const use = async () => {
     setUsing(true);
     setError(null);
     try {
-      await api.selectGameLocation(picked);
+      await api.selectGameLocation(product.id, picked);
       onClose(true);
     } catch (e) {
-      const code = isLauncherError(e) ? e.code : null;
-      setError(
-        code === "game_running"
-          ? "Quit the game to change this."
-          : code === "operation_in_progress"
-            ? "Wait for the running operation to finish, then try again."
-            : "That installation can't be used any more. Pick another, or browse for one.",
-      );
+      setError(refusal(e, "That installation can't be used any more. Pick another, or browse for one."));
       setUsing(false);
     }
   };
@@ -63,12 +64,12 @@ export function LocationDialog({ product, onClose }: { product: Product; onClose
     setBrowsing(true);
     setError(null);
     try {
-      if (await api.chooseGameLocation()) return onClose(true);
+      if (await api.chooseGameLocation(product.id)) return onClose(true);
     } catch (e) {
       setError(
         isLauncherError(e) && e.code === "d2r_not_found"
           ? "That folder doesn't contain D2R.exe. Choose the folder Diablo II: Resurrected is installed in."
-          : "That folder can't be used.",
+          : refusal(e, "That folder can't be used."),
       );
     }
     setBrowsing(false);
@@ -77,7 +78,7 @@ export function LocationDialog({ product, onClose }: { product: Product; onClose
   const count = locations?.length ?? 0;
   return (
     <Dialog
-      title="Choose your D2R installation"
+      title={`Choose ${product.short}'s D2R installation`}
       onClose={() => onClose(false)}
       actions={
         <>
@@ -101,7 +102,7 @@ export function LocationDialog({ product, onClose }: { product: Product; onClose
           ? "Looking for installations…"
           : count === 0
             ? "No installations were found. Browse for the folder that contains D2R.exe."
-            : `${count === 1 ? "One installation was" : `${count} installations were`} found. The launcher remembers the one you pick, and you can change it later in Settings. Nothing is moved or copied.`}
+            : `${count === 1 ? "One installation was" : `${count} installations were`} found. ${product.short} uses the one you pick, and you can change it later in Settings. Nothing is moved or copied.`}
       </p>
       {count > 0 && (
         <div className="choices" role="radiogroup" aria-label="D2R installations">
@@ -140,68 +141,6 @@ export function LocationDialog({ product, onClose }: { product: Product; onClose
           {error}
         </p>
       )}
-    </Dialog>
-  );
-}
-
-export type SaveBreakingOp = "update" | "install" | "clean_install";
-
-const SAVE_BREAKING_WORDS: Record<SaveBreakingOp, { noun: string; action: (version: string) => string; gerund: string }> = {
-  update: { noun: "update", action: (v) => `Update to ${v}`, gerund: "updating" },
-  install: { noun: "install", action: (v) => `Install ${v}`, gerund: "installing" },
-  clean_install: { noun: "clean install", action: (v) => `Clean install ${v}`, gerund: "doing a clean install" },
-};
-
-export interface SaveBreakingProps {
-  product: Product;
-  /** What the player is about to do; Update unless said otherwise. */
-  op?: SaveBreakingOp;
-  inspection: Inspection;
-  installedVersion: string | null;
-  onConfirm: () => void;
-  onClose: () => void;
-}
-
-/** ADR 0001: an accent-topped warning with a required acknowledgement. Saves are never converted. */
-export function SaveBreakingDialog({ product, op = "update", inspection, installedVersion, onConfirm, onClose }: SaveBreakingProps) {
-  const words = SAVE_BREAKING_WORDS[op];
-  const api = useApi();
-  const [ack, setAck] = useState(false);
-  const version = inspection.release.display_version;
-  return (
-    <Dialog
-      title={`This ${words.noun} can't use your current characters safely`}
-      tone="risk"
-      onClose={onClose}
-      actions={
-        <>
-          <button type="button" className="btn primary" disabled={!ack} onClick={onConfirm}>
-            {words.action(version)}
-          </button>
-          <button type="button" className="btn ghost" onClick={onClose} data-autofocus="">
-            Not now
-          </button>
-        </>
-      }
-    >
-      <p>
-        <b>{inspection.save_breaking_notice ?? `Your character saves won't be compatible with the latest patch (${version}).`}</b>
-      </p>
-      <p>
-        Your characters stay in the same folder, and the launcher won't convert or delete them. {version} may refuse to load
-        them, or change them the first time you play.
-        {installedVersion && ` Going back to ${installedVersion} later restores the game files, but not your saves.`}
-      </p>
-      <p className="tip">
-        To keep a copy, back up your {product.short} saves folder first.{" "}
-        <button type="button" className="link" onClick={() => void api.openFolder(product.id, "saves")}>
-          Open folder
-        </button>
-      </p>
-      <label className="ack">
-        <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} required />
-        <span>I understand my current characters may not work after {words.gerund}</span>
-      </label>
     </Dialog>
   );
 }

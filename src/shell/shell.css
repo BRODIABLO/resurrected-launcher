@@ -1,9 +1,11 @@
 /* Window, seamless title bar and sidebar (spec: Window, Layout). */
 
-/* The window controls' height. Scrolling pages start below it, so their scrollbar never sits
-   under the controls (issue 135). */
+/* The window controls' height and the header row trigger height below them. Scrolling pages start
+   below the title bar, so their scrollbar never sits under the controls (issue 135). */
 :root {
   --titlebar-height: 32px;
+  --header-height: 38px;
+  --rail-width: 113px;
 }
 
 .window {
@@ -14,7 +16,7 @@
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: var(--rail-width) 1fr;
   overflow: hidden;
   background: var(--bg);
 }
@@ -42,18 +44,201 @@
   flex-shrink: 0;
 }
 
+/* Separate launcher header row below the native window controls (#363).
+   Right-aligned over the main area so the account/Settings menu never shares the titlebar row. */
+.launcher-header {
+  position: absolute;
+  z-index: 4;
+  top: var(--titlebar-height);
+  left: var(--rail-width);
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 8px 44px 0;
+  pointer-events: none;
+}
+
+.account-menu-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+/* Top-right account / Settings trigger (#363, #437): an avatar, or a gear without the account service. */
+.account-menu-trigger {
+  position: relative;
+  width: var(--header-height);
+  height: var(--header-height);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--frame);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.account-menu-trigger:hover,
+.account-menu-trigger[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.avatar {
+  position: relative;
+  border-radius: 50%;
+}
+
+.account-name {
+  /* One line: a long display name ends in an ellipsis instead of wrapping (#375). */
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+/* Signed in, not presence: the launcher does not know who is online. */
+.signed-in-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+  background: var(--signed-in);
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+}
+
+.account-menu-trigger .su-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+}
+
+/* The gear alone opens Settings. It turns a tooth or two under the pointer, and once more as Settings opens. */
+.settings-gear .gear {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.7;
+  transition: transform var(--dur-glide) var(--ease-out);
+}
+
+.settings-gear:hover .gear {
+  transform: rotate(45deg);
+}
+
+.settings-gear[aria-expanded="true"] .gear {
+  transform: rotate(135deg);
+}
+
+.settings-gear .su-dot {
+  top: 7px;
+  right: 7px;
+}
+
+/* The trigger's name, as beside the sidebar's marks. It stays the button's name when unseen. */
+.trigger-name {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  padding: 10px 14px;
+  line-height: 1.3;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  box-shadow: var(--pop-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
+}
+
+.account-menu-trigger:not([aria-expanded="true"]):is(:hover, :focus-visible) .trigger-name {
+  opacity: 1;
+  transform: none;
+}
+
+.menu.account-menu {
+  top: calc(100% + 8px);
+  bottom: auto;
+  right: 0;
+  width: 256px;
+  padding: 8px;
+  background: var(--raised);
+  transform-origin: top right;
+  --pop: -5px;
+}
+
+.account-card {
+  display: grid;
+  gap: 2px;
+  padding: 12px 12px 10px;
+}
+
+.account-card .avatar {
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 10px;
+  background: var(--bg);
+}
+
+.account-card .account-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.account-card .signed-in-dot {
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--raised);
+}
+
+/* A 32-character name shows in full here, on two lines when it needs them. */
+.account-title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.account-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+}
+
 .win {
   width: 46px;
   height: var(--titlebar-height);
   font-size: 14px;
   color: var(--muted);
   transition:
-    background var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard);
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 
 .win:hover {
-  background: var(--panel);
+  background: var(--hover);
   color: var(--text);
 }
 
@@ -69,126 +254,337 @@
 
 .sidebar {
   position: relative;
-  z-index: 1;
+  z-index: 3; /* a product's name opens over the hero copy (2) and under the header (4) */
   display: flex;
   flex-direction: column;
-  padding: 40px 0 34px;
-  background: var(--rail);
+  align-items: center;
+  gap: 12px; /* the least room between a tile and either divider: the tiles' own gap */
+  padding: 40px 0;
+  background: var(--bg);
   border-right: 1px solid var(--line);
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 24px 34px;
+  width: 72px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
 }
 
-.brand .glyph {
-  color: var(--accent);
-  font-size: 44px;
-  line-height: 1;
-  font-weight: 900;
+/* Marks are laid out at twice their size and halved: a moving layer keeps the bitmap it started with, so
+   scaling one up from its shown size would blur until it stops.
+   The swirl's three arms repeat every third of a turn, so it comes to rest looking unmoved. */
+.brand-mark {
+  display: block;
+  width: 88px;
+  height: 88px;
+  margin: -8px; /* 44px, centred in a 72px slot as wide as the divider */
+  transform: scale(0.5);
+  pointer-events: none; /* hover belongs to the still box: turning corners would leave and re-enter the pointer */
+  will-change: transform;
+  transition: transform calc(2 * var(--dur-glide)) var(--ease-out);
 }
 
-.brand .name {
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  line-height: 1.25;
+.brand:hover .brand-mark {
+  transform: scale(0.5) rotate(120deg);
 }
 
+/* Every tile is the same height, so the edge bar finds the current one by its place (--at).
+   Hover and selection never change the layout. */
 .products {
+  --tile: 76px;
+  --tile-gap: 12px;
+  --at: 0;
+  position: relative;
+  width: 100%;
+  margin: auto 0; /* centred between the dividers, and the social links pushed to the foot */
   list-style: none;
+}
+
+.products:has(li:nth-child(2) [aria-current]) {
+  --at: 1;
+}
+
+.products:has(li:nth-child(3) [aria-current]) {
+  --at: 2;
+}
+
+.products [data-mark="pd2r"],
+.products[data-at="pd2r"] {
+  --brand: var(--mark-ivory);
+}
+
+.products [data-mark="09"],
+.products[data-at="09"] {
+  --brand: var(--mark-ice);
+}
+
+.products [data-mark="classic"],
+.products[data-at="classic"] {
+  --brand: var(--mark-crimson);
+}
+
+.products li {
+  position: relative;
+  width: var(--tile);
+  height: var(--tile);
+  margin: 0 auto;
+}
+
+.products li + li {
+  margin-top: var(--tile-gap);
+}
+
+/* The bar at the window's edge: one that glides to the current product, and a short one per hovered tile. */
+.products::before,
+.products li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18px;
+  width: 3px;
+  height: 40px;
+  background: var(--brand);
+  border-radius: 0 3px 3px 0;
+  transition:
+    transform var(--dur-glide) var(--ease-out),
+    background var(--dur-slow) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+
+.products::before {
+  transform: translateY(calc(var(--at) * (var(--tile) + var(--tile-gap))));
+}
+
+.products li::before {
+  left: calc((var(--tile) - var(--rail-width) + 1px) / 2);
+  opacity: 0;
+  transform: scaleY(0);
+}
+
+.products li:hover:not(:has([aria-current]))::before {
+  opacity: 1;
+  transform: scaleY(0.35);
+}
+
+/* The product's colour, cast on the rail behind the current tile. */
+.products li::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--tile) - var(--rail-width) + 1px) / 2);
+  background: radial-gradient(closest-side, var(--brand), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-glide) var(--ease-out);
+}
+
+.products li:has([aria-current])::after {
+  opacity: 0.26;
 }
 
 .sidebar .item {
   width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 16px 24px;
-  text-align: left;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--muted);
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-panel);
+}
+
+/* The tile. Selection is its product-tinted fill, the glow and the edge bar. It has no ring:
+   a ring always means keyboard focus. */
+.item::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--panel);
+  opacity: 0;
+  transform: scale(0.86);
   transition:
-    color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-base) var(--ease-standard);
+    background var(--dur-slow) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-glide) var(--ease-out);
 }
 
-.sidebar .item:hover {
+.item:hover::before,
+.item[aria-current]::before {
+  opacity: 1;
+  transform: none;
+}
+
+.item[aria-current]::before {
+  background: color-mix(in srgb, var(--brand) 11%, var(--panel));
+}
+
+/* A 40px frame in the 76px tile. Each SVG's viewBox holds its mark's optical size and centre, so the
+   solid PD2R looks as heavy as the open EOD and C. */
+.logomark {
+  position: relative;
+  z-index: 2;
+  width: 80px;
+  height: 80px;
+  margin: -20px;
+  overflow: hidden;
+  transform: scale(0.5);
+  will-change: transform;
+  transition: transform var(--dur-glide) var(--ease-out);
+}
+
+.logomark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.item:hover .logomark {
+  transform: scale(0.53);
+}
+
+.item:active .logomark {
+  transform: scale(0.485);
+  transition-duration: var(--dur-fast);
+}
+
+/* Light crosses the mark once as the pointer arrives, cut to the mark's own shape. It is a moving background,
+   not a moving child: a child on its own layer lets a hairline of light through at the mask's edge. */
+.sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 42%, var(--sheen) 50%, transparent 58%) 100% 0 / 300% 100% no-repeat;
+  mask-size: 100% 100%;
+}
+
+[data-mark="pd2r"] .sheen {
+  mask-image: url("../art/mark-pd2r.svg?no-inline");
+}
+
+[data-mark="09"] .sheen {
+  mask-image: url("../art/mark-eod.svg?no-inline");
+}
+
+[data-mark="classic"] .sheen {
+  mask-image: url("../art/mark-classic.svg?no-inline");
+}
+
+.item:hover .sheen {
+  background-position: 0 0;
+  transition: background-position calc(2 * var(--dur-glide)) var(--ease-out);
+}
+
+/* The product's name, beside its mark on hover or keyboard focus. It stays the button's name when unseen. */
+.item-name {
+  position: absolute;
+  z-index: 3;
+  left: calc(100% + 28px);
+  top: 50%;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
   color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-8px, -50%);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
+  border-radius: var(--r-control);
+  box-shadow: var(--pop-shadow);
 }
 
-.sidebar .item[aria-current] {
-  color: var(--text);
-  box-shadow: inset 2px 0 var(--accent);
+.item:hover:not([aria-current]) .item-name,
+.item:focus-visible .item-name {
+  opacity: 1;
+  transform: translate(0, -50%);
 }
 
-/* Items touch the window's left edge, so their ring is inset too. */
-.sidebar .item:focus-visible {
-  outline-offset: -3px;
-}
-
-/* The 20px cog with a 6px gap keeps the label where a 16px cog with a 10px gap put it. */
-.sidebar .settings {
-  margin-top: auto;
-  gap: 6px;
-}
-
+/* The foot of the rail mirrors its head: the brand's divider and inset, then three equal squares. */
 .social {
-  display: flex;
-  gap: 12px;
-  padding: 0 13px;
+  width: 72px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  justify-content: center;
+  gap: 4px;
 }
 
 .social-link {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-panel);
   color: var(--muted);
-  transition: color var(--dur-fast) var(--ease-standard);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
 }
 
 .social-link:hover {
   color: var(--text);
+  background: var(--panel);
 }
 
 .social-icon {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   fill: currentColor;
+  transition: transform var(--dur-glide) var(--ease-out);
 }
 
-.cog {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
+.social-link:hover .social-icon {
+  transform: scale(1.06);
 }
 
+.social-link:active .social-icon {
+  transform: scale(0.97);
+  transition-duration: var(--dur-fast);
+}
+
+/* On the tile's top right corner, ringed in the sidebar's colour so it reads over the mark. */
 .badge {
-  margin-left: auto;
-  flex: none;
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: 800;
+  position: absolute;
+  z-index: 3;
+  top: -5px;
+  right: -5px;
+  min-width: 24px;
+  padding: 2px 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
   color: var(--text);
-  background: var(--line);
-}
-
-.badge-progress {
-  font-family: Consolas, monospace;
+  background: var(--fill);
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
 
 .badge-error {
   background: var(--button);
+}
+
+/* styles.css turns the transitions off; here the marks also keep their size and place.
+   Tile, edge bar, glow and name still show each state, at once. */
+@media (prefers-reduced-motion: reduce) {
+  .brand:hover .brand-mark,
+  .item:hover .logomark,
+  .item:active .logomark {
+    transform: scale(0.5);
+  }
+
+  .social-link:hover .social-icon,
+  .social-link:active .social-icon,
+  .settings-gear .gear.gear {
+    transform: none;
+  }
+
+  .sheen {
+    display: none;
+  }
 }
 
 .main {

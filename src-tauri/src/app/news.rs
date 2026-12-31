@@ -2,7 +2,7 @@
 //! `open_product_page`. The frontend sends product IDs and an index only, never a
 //! URL. Every `get_news` downloads `news.json` again (no cache, #80); links come
 //! from the last validated reply. Product pages are bundled from
-//! `src/product-pages.json`. Nothing remote is rendered: replies are plain text.
+//! `src/products.json`. Nothing remote is rendered: replies are plain text.
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -22,22 +22,40 @@ use crate::install::download::Expect;
 pub const DEFAULT_NEWS_URL: &str =
     "https://github.com/BRODIABLO/resurrected-launcher/releases/download/catalog/news.json";
 
-/// "About <product>": each product's public page, bundled, never fetched. The one
-/// table, shared with the frontend (`src/products.ts` shows the button exactly for
-/// these products). Forever and 09 have no public repository yet.
-const PRODUCT_PAGES_JSON: &str = include_str!("../../../src/product-pages.json");
+/// Each product's short name and public page ("About <product>"), bundled, never
+/// fetched. The one table, shared with the frontend (`src/products.ts`).
+const PRODUCTS_JSON: &str = include_str!("../../../src/products.json");
+
+#[derive(Deserialize)]
+struct Bundled {
+    short: String,
+    page: String,
+}
+
+fn bundled() -> &'static std::collections::BTreeMap<String, Bundled> {
+    static TABLE: OnceLock<std::collections::BTreeMap<String, Bundled>> = OnceLock::new();
+    TABLE.get_or_init(|| serde_json::from_str(PRODUCTS_JSON).expect("src/products.json is valid"))
+}
+
+/// "PD2R"; a product this launcher doesn't know is its upper-cased id.
+pub(crate) fn short_name(product: &ProductId) -> String {
+    bundled()
+        .get(&product.0)
+        .map_or_else(|| product.0.to_uppercase(), |p| p.short.clone())
+}
 
 /// The project Discord, offered by the in-launcher About dialog of products without
 /// a page (#135). Bundled, never fetched; passes [`news::link`] (tested).
 pub const COMMUNITY_URL: &str = "https://discord.com/invite/KWGqVxmpDR";
 
-/// The sidebar's social icons (#247): the frontend sends one of these ids, never a URL.
+/// The sidebar's social icons (#247) and the website's account page (#437): the frontend sends one of these ids, never a URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SocialLink {
     Github,
     Discord,
     Kofi,
+    Account,
 }
 
 impl SocialLink {
@@ -46,18 +64,20 @@ impl SocialLink {
             Self::Github => "https://github.com/BRODIABLO/resurrected-launcher",
             Self::Discord => COMMUNITY_URL,
             Self::Kofi => "https://ko-fi.com/projectresurrected",
+            Self::Account => "https://projectd2r.com/members/",
         }
     }
 }
 
-/// [`PRODUCT_PAGES_JSON`] as `(product id, URL)`, sorted by id. Each URL passes
+/// [`PRODUCTS_JSON`] as `(product id, URL)`, sorted by id. Each URL passes
 /// [`news::link`] (tested).
 pub fn product_pages() -> &'static [(String, String)] {
     static PAGES: OnceLock<Vec<(String, String)>> = OnceLock::new();
     PAGES.get_or_init(|| {
-        let map: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(PRODUCT_PAGES_JSON).expect("src/product-pages.json is valid");
-        map.into_iter().collect()
+        bundled()
+            .iter()
+            .map(|(id, p)| (id.clone(), p.page.clone()))
+            .collect()
     })
 }
 
@@ -244,13 +264,20 @@ mod tests {
 
     #[test]
     fn social_links_map_to_their_urls() {
-        let urls = [SocialLink::Github, SocialLink::Discord, SocialLink::Kofi].map(SocialLink::url);
+        let urls = [
+            SocialLink::Github,
+            SocialLink::Discord,
+            SocialLink::Kofi,
+            SocialLink::Account,
+        ]
+        .map(SocialLink::url);
         assert_eq!(
             urls,
             [
                 "https://github.com/BRODIABLO/resurrected-launcher",
                 "https://discord.com/invite/KWGqVxmpDR",
                 "https://ko-fi.com/projectresurrected",
+                "https://projectd2r.com/members/",
             ]
         );
         let id: SocialLink = serde_json::from_str("\"kofi\"").unwrap();
@@ -264,7 +291,8 @@ mod tests {
             assert!(news::link(id, url.clone()).is_ok(), "{id}: {url}");
         }
         assert_eq!(product_page(&ProductId("project-forever".into())), None);
-        assert_eq!(product_page(&ProductId("project-09".into())), None);
+        assert_eq!(short_name(&ProductId("project-classic".into())), "Classic");
+        assert_eq!(short_name(&ProductId("other".into())), "OTHER");
     }
 
     #[test]

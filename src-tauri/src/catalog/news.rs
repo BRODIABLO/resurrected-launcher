@@ -347,6 +347,7 @@ mod tests {
             "https://discord.com/channels/1",
             "https://GitHub.com/x",
             "https://github.com/synpoox/pd2-resurrected/wiki/A_b~c?q=1&r=%20#top",
+            "https://github.com/Project-Resurrected/pd2-resurrected/wiki/A_b~c?q=1&r=%20#top",
             "https://discord.com/channels/1/2",
         ] {
             assert!(

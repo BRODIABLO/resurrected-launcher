@@ -124,7 +124,7 @@ Everything else passes. The tightest margins are the window-control glyphs over 
 
 ## Patch Notes (implementation, #76)
 
-Measured for [#76](https://github.com/synpoox/resurrected-launcher/issues/76) against the implemented `src/product/product.css` and `src/tokens.css`, with the same formulas and compositing as above (the script asserts black/white = 21 and #777/#fff = 4.48). The Patch Notes tab has no hero art: everything sits on flat `--bg`, so each pair is a single value. The spec's "Not specified" table asked for these checks during implementation.
+Measured for [#76](https://github.com/Project-Resurrected/resurrected-launcher/issues/76) against the implemented `src/product/product.css` and `src/tokens.css`, with the same formulas and compositing as above (the script asserts black/white = 21 and #777/#fff = 4.48). The Patch Notes tab has no hero art: everything sits on flat `--bg`, so each pair is a single value. The spec's "Not specified" table asked for these checks during implementation.
 
 | Element | Foreground | Background | Ratio | Req. | Result |
 |---|---|---|---|---|---|

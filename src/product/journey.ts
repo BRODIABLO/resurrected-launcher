@@ -1,7 +1,7 @@
 import type { Inspection, ProductState, ProgressEvent } from "../api/types";
 
 /** The journey keys in docs/specs/launcher-ui.md that come from product state (dialogs and the menu
- *  — `d2r-choose`, `save-breaking`, `manage`, `uninstall` — sit on top of one of these). */
+ *  — `d2r-choose`, `manage`, `uninstall` — sit on top of one of these). */
 export type Journey =
   | "d2r-missing"
   | "loader-missing"

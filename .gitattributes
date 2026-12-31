@@ -1,0 +1,2 @@
+# The Alpha fixture modinfo files are pinned byte for byte (alpha::ALPHA_MODINFO).
+fixtures/products/pd2r-league-fixture-1/payload/**/modinfo.json -text

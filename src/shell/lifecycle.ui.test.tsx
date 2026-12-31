@@ -2,6 +2,7 @@
 // #79: startup, state re-reads, tray requests and the clean-install report, against fixtures.
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { PRODUCTS } from "../products";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiContext } from "../api/context";
 import { createFixtureApi, type FixtureApi } from "../api/fixtures";
@@ -51,7 +52,7 @@ describe("startup", () => {
     let finish!: () => void;
     api = createFixtureApi("ready");
     const recover = api.recoverProduct;
-    api.recoverProduct = (id) => new Promise((ok) => (finish = () => ok(recover(id))));
+    api.recoverProduct = (id) => (id === "pd2rx" ? new Promise((ok) => (finish = () => ok(recover(id)))) : recover(id));
     render(
       <ApiContext.Provider value={api}>
         <ToastProvider>
@@ -70,7 +71,7 @@ describe("startup", () => {
     let finish!: () => void;
     api = createFixtureApi("blocked");
     const recover = api.recoverProduct;
-    api.recoverProduct = (id) => new Promise((ok) => (finish = () => ok(recover(id))));
+    api.recoverProduct = (id) => (id === "pd2rx" ? new Promise((ok) => (finish = () => ok(recover(id)))) : recover(id));
     render(
       <ApiContext.Provider value={api}>
         <ToastProvider>
@@ -127,45 +128,59 @@ describe("state re-reads", () => {
   });
 
   it("coalesces a burst of events into at most two reads", async () => {
+    const reads = (a: FixtureApi) => a.calls.filter((c) => c.name === "getProductState" && c.args[0] === "pd2rx").length;
     const { api } = mount("downloading");
     await loaded();
-    await waitFor(() => expect(count(api, "getProductState")).toBeGreaterThan(0));
-    const before = count(api, "getProductState");
+    await waitFor(() => expect(reads(api)).toBeGreaterThan(0));
+    const before = reads(api);
     await act(async () => {
       for (let i = 0; i < 20; i++) api.emitProgress(api.scene.progress![0]);
     });
-    await waitFor(() => expect(count(api, "getProductState")).toBeGreaterThan(before));
-    expect(count(api, "getProductState") - before).toBeLessThanOrEqual(2);
+    await waitFor(() => expect(reads(api)).toBeGreaterThan(before));
+    expect(reads(api) - before).toBeLessThanOrEqual(2);
+  });
+
+  it("re-reads at once for a new step, and shares one later read between its counts", async () => {
+    const reads = (a: FixtureApi) => a.calls.filter((c) => c.name === "getProductState" && c.args[0] === "pd2rx").length;
+    const { api } = mount("downloading");
+    await loaded();
+    const step = { ...api.scene.progress![0], phase: "verifying", boundary: "staged" } as const;
+    const before = reads(api);
+    await act(async () => api.emitProgress(step));
+    expect(reads(api)).toBe(before + 1);
+    // Each count settles before the next, so coalescing alone would read for every one.
+    for (let i = 0; i < 20; i++) await act(async () => api.emitProgress(step));
+    expect(reads(api) - before).toBeLessThanOrEqual(5);
+    const counted = reads(api);
+    await waitFor(() => expect(reads(api)).toBeGreaterThan(counted));
+  });
+});
+
+describe("a game the launcher didn't start", () => {
+  it.skipIf(PRODUCTS.length < 2)("is not the badge or the Play of a product that isn't installed", async () => {
+    api = createFixtureApi("09-install");
+    const read = api.getProductState;
+    api.getProductState = async (id) => ({ ...(await read(id)), readiness: { status: "running", since: 1_700_000_000 }, running_product: null });
+    render(
+      <ApiContext.Provider value={api}>
+        <ToastProvider>
+          <Shell product="project-09" />
+        </ToastProvider>
+      </ApiContext.Provider>,
+    );
+    expect(await screen.findByText(/^Diablo II: Resurrected is running from the same D2R folder · Quit it to install EOD$/)).toBeTruthy();
+    expect(screen.queryByText("Playing")).toBeNull();
+    expect(screen.getByRole("button", { name: "Era of Destruction" })).toBeTruthy();
   });
 });
 
 describe("tray requests", () => {
-  it("save_breaking opens the save-breaking dialog on that product", async () => {
-    const { api, user } = mount("save-breaking");
-    await loaded();
-    await user.click(screen.getByRole("button", { name: "Settings" }));
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2rx", error: null }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("checkbox")).toBeTruthy();
-    // The modal hides the sidebar from the accessibility tree, so read it from the DOM.
-    expect(document.querySelector(".products [aria-current=page] .item-name")?.textContent).toBe("pd2rX");
-  });
-
-  it("the same request twice opens the dialog twice", async () => {
-    const { api, user } = mount("save-breaking");
-    await loaded();
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2rx", error: null }));
-    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Not now" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await act(async () => api.emitTrayRequest({ action: "save_breaking", product_id: "pd2rx", error: null }));
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-  });
-
   it("show_what_happened opens the product's Overview with its notice and the refusal", async () => {
     const { api, user } = mount("blocked");
     await loaded();
     await user.click(screen.getByRole("tab", { name: "Patch Notes" }));
-    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Account" }));
+    await user.click(screen.getByRole("menuitem", { name: "Settings" }));
     const error: LauncherError = { code: "game_build_unsupported", message: "D2R build 3.3.1 isn't supported." };
     await act(async () => api.emitTrayRequest({ action: "show_what_happened", product_id: "pd2rx", error }));
     expect((await screen.findByRole("tab", { name: "Overview" })).getAttribute("aria-selected")).toBe("true");
@@ -225,6 +240,40 @@ describe("quit while busy", () => {
   });
 });
 
+describe.skipIf(PRODUCTS.length < 2)("quit while two products are busy", () => {
+  async function twoBusy() {
+    const { api, user } = mount("downloading");
+    const read = api.getProductState;
+    const busy = new Set(["pd2rx", "project-09"]);
+    api.getProductState = async (id) => ({ ...(await read("pd2rx")), product_id: id, running: busy.has(id) ? "install" : null });
+    api.cancelOperation = () => Promise.resolve();
+    api.quitLauncher = () =>
+      busy.size ? Promise.reject({ code: "operation_in_progress", message: "busy" } satisfies LauncherError) : Promise.resolve();
+    await loaded();
+    await act(async () => api.emitTrayRequest({ action: "quit_while_busy", product_id: "pd2rx", error: null }));
+    await screen.findByRole("dialog", { name: "Quit while pd2rX is downloading?" });
+    return { api, user, busy };
+  }
+
+  it("asks about the second once the first has stopped, without an error", async () => {
+    const { api, user, busy } = await twoBusy();
+    await user.click(screen.getByRole("button", { name: "Cancel download and quit" }));
+    await act(async () => {
+      busy.delete("pd2rx");
+      api.emitOutcome({ status: "cancelled", product_id: "pd2rx", kind: "install" });
+    });
+    await screen.findByRole("dialog", { name: "Quit while EOD is downloading?" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves one page when a tray item switches product behind the dialog", async () => {
+    const { api } = await twoBusy();
+    await act(async () => api.emitTrayRequest({ action: "show_what_happened", product_id: "project-09", error: null }));
+    await waitFor(() => expect(screen.getByRole("main", { name: "Era of Destruction" })).toBeTruthy());
+    expect(document.querySelectorAll(".main > .view")).toHaveLength(1);
+  });
+});
+
 describe("quit when the operation already ended", () => {
   const refused = () => Promise.reject({ code: "invalid_request", message: "pd2r has no operation running" } satisfies LauncherError);
 
@@ -281,7 +330,8 @@ describe("outcome report", () => {
   it("keeps clean-install backup locations that arrive while the product page isn't shown", async () => {
     const { api, user } = mount("ready");
     await loaded();
-    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Account" }));
+    await user.click(screen.getByRole("menuitem", { name: "Settings" }));
     const backup = String.raw`C:\Games\D2R\mods\pd2r.backup-2`;
     await act(async () =>
       api.emitOutcome({

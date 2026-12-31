@@ -1,4 +1,4 @@
-import { MARK_SRC } from "../art";
+import { SIDEBAR_MARKS } from "../art";
 import { useSelfUpdate } from "./SelfUpdate";
 import "./selfupdate.css";
 
@@ -12,7 +12,7 @@ export function RestartingScreen() {
   if (phase !== "restarting" && phase !== "quitting") return null;
   return (
     <div className="su-restarting" role="status">
-      <img src={MARK_SRC} alt="" width={56} height={56} />
+      <img src={SIDEBAR_MARKS.project} alt="" width={72} height={72} />
       <b>Updating the launcher…</b>
       <span>{phase === "restarting" ? "Back in a few seconds." : "The launcher closes now. Start it again whenever you like."}</span>
     </div>

@@ -5,7 +5,8 @@
 //! and the D2R location, readiness, catalog and Play commands in [`game`] (#60),
 //! the Settings and troubleshooting commands in [`settings`] and the window
 //! controls in [`window`] (#74), the news feed and outbound links in [`news`] (#80),
-//! and the launcher self-update commands in [`selfupdate`] (#88).
+//! the launcher self-update commands in [`selfupdate`] (#88), the Project
+//! account commands in [`account`] (#327) and Alpha League in [`alpha`] (#330).
 //! There is no generic shell, filesystem, path, URL, download or execute command,
 //! and there must never be one: arguments from the frontend are product IDs,
 //! intents, consents and inspection tokens only, and Rust validates every request.
@@ -30,9 +31,13 @@
 //! identifier follows the planned projectd2r.com domain and is equally provisional;
 //! changing it later moves the per-user data directory.
 
+mod account;
+pub mod alpha;
+mod alpha_install;
 mod game;
 mod news;
 mod operations;
+pub mod private_stage;
 mod selfupdate;
 mod settings;
 pub(crate) mod winapi;
@@ -47,6 +52,7 @@ use crate::contract::{PingResponse, Versioned, UMBRELLA_DISPLAY_NAME};
 pub use game::{
     CatalogState, Desktop, LocationView, ProductState, StartupFailed, SystemDesktop, STATE_EVENT,
 };
+pub(crate) use news::short_name;
 pub use news::{product_pages, NewsItem, NewsState, COMMUNITY_URL, DEFAULT_NEWS_URL};
 pub use operations::{
     CachedReleases, ConflictView, InspectionView, Launcher, RecoveryView, Refusal, Release,
@@ -112,10 +118,21 @@ pub fn invoke_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync 
         news::open_news_link,
         news::open_product_page,
         news::open_community_page,
-        news::open_social_link
+        news::open_social_link,
+        account::get_account_status,
+        account::sign_in,
+        account::cancel_sign_in,
+        account::sign_out,
+        alpha::get_alpha_access,
+        alpha::get_alpha_challenges,
+        alpha::get_alpha_league_status,
+        alpha::play_alpha,
+        alpha::update_alpha
     ]
 }
 
+#[cfg(test)]
+mod ipc_samples;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,6 +357,15 @@ mod tests {
         "open_product_page",
         "open_community_page",
         "open_social_link",
+        "get_account_status",
+        "sign_in",
+        "cancel_sign_in",
+        "sign_out",
+        "get_alpha_access",
+        "get_alpha_challenges",
+        "get_alpha_league_status",
+        "play_alpha",
+        "update_alpha",
     ];
 
     fn root_file(rel: &str) -> String {

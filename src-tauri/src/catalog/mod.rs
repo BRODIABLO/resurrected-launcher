@@ -20,6 +20,7 @@ pub mod news;
 mod sync;
 
 pub(crate) use check::https as public_https;
+pub(crate) use check::https_host as public_https_host;
 #[cfg(debug_assertions)]
 pub(crate) use check::{debug_feed_origin, is_debug_local};
 pub use error::CatalogError;
@@ -48,7 +49,5 @@ pub const MANIFEST_SCHEMA_VERSIONS: std::ops::RangeInclusive<u32> = 3..=4;
 
 #[cfg(test)]
 mod retired_files_tests;
-#[cfg(test)]
-mod save_format_tests;
 #[cfg(test)]
 mod tests;

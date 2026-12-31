@@ -1,6 +1,6 @@
 # Loader-series manifest fixtures
 
-The shared reference for D2RLoader series compatibility in [`docs/specs/release-manifest.md`](../../../docs/specs/release-manifest.md) ([#313](https://github.com/synpoox/resurrected-launcher/issues/313), toolkit [synpoox/d2rAI-toolkit#391](https://github.com/synpoox/d2rAI-toolkit/issues/391)). The launcher's tests and the toolkit packager's tests both read them. Change them only here, in a launcher PR that also updates the spec.
+The shared reference for D2RLoader series compatibility in [`docs/specs/release-manifest.md`](../../../docs/specs/release-manifest.md) ([#313](https://github.com/Project-Resurrected/resurrected-launcher/issues/313), toolkit [Project-Resurrected/d2rAI-toolkit#391](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/391)). The launcher's tests and the toolkit packager's tests both read them. Change them only here, in a launcher PR that also updates the spec.
 
 `compatibility.loader_series` is an additive field of schemas 3 and 4 that replaces `loader_versions` and `loader_builds`: a manifest carries exactly one of `loader_series` and `loader_versions`. Every fixture is `../packs/valid/sequence-r1.json` (schema 4) with only the change its name says, except `valid/series-schema-3.json`, which is `../valid/release-manifest.json`.
 
