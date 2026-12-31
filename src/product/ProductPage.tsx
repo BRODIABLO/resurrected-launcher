@@ -26,6 +26,7 @@ import { catalogProblemText, formatBytes, formatCount, operationFailureText, for
 import { Ghosted } from "../ui/motion";
 import { HeroArt, HeroCopy } from "./Hero";
 import { existingOf, hasNotice, journeyOf, type Journey } from "./journey";
+import { LinkCards } from "./LinkCards";
 import { NewsFeed } from "./NewsFeed";
 import { PatchNotes } from "./PatchNotes";
 import { Progress } from "./Progress";
@@ -1220,7 +1221,10 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
                 <LeaguePanel league={league} />
               </div>
             ) : (
-              <NewsFeed news={feed.news} onOpen={feed.open} onRetry={feed.retry} retrying={feed.retrying} failedAt={feed.failedAt} />
+              <div className="side">
+                <NewsFeed news={feed.news} onOpen={feed.open} onRetry={feed.retry} retrying={feed.retrying} failedAt={feed.failedAt} />
+                <LinkCards />
+              </div>
             )}
           </div>
         </Ghosted>

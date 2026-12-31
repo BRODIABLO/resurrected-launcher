@@ -278,7 +278,7 @@ Each item has a default to build to unless a later decision replaces it.
 | --- | --- |
 | First-run onboarding | No separate onboarding; use the inline states `d2r-missing`, `d2r-choose` and `loader-missing`. |
 | Splash or loading screen | None. The window opens on the last product, or PD2R. |
-| News feed size | Up to three items, newest first. Offline and empty lines as above. |
+| News feed size | Up to three items, newest first. Offline and empty lines as above. pd2rX adds fixed Wheel of Fate and wiki cards under it. |
 | "Reset player settings" | Not designed. It must be separate from Repair ([#5](https://github.com/Project-Resurrected/resurrected-launcher/issues/5) Q9). |
 | Clean-install recovery for unrecognised files | Before anything is installed: `clean-install` above. With a release installed (an update that meets unrecognised files): not designed; use the `blocked` notice treatment. |
 | Patch Notes contrast and keyboard checks | Not measured. Check them against the targets above during implementation. |

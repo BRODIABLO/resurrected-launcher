@@ -61,3 +61,19 @@
 .notes-toc-icon {
   font-family: Inter, system-ui, sans-serif;
 }
+
+/* The wheel and the wiki share the last row of the news column. */
+.link-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.link-cards .feed-item {
+  padding-inline: 14px;
+}
+
+/* Three news cards and that row would cover Rathma: with that many, titles only. */
+.side:has(.feed-list > li:nth-child(3)) .feed-summary {
+  display: none;
+}

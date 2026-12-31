@@ -130,13 +130,13 @@ describe("shell", () => {
     expect(names(api).slice(before).filter((n) => n !== "startWindowDrag")).toEqual([]);
   });
 
-  it("tab order: window controls → account menu → sidebar → tabs → action row → news", async () => {
+  it("tab order: window controls → account menu → sidebar → tabs → action row → news → pd2rX pages", async () => {
     const { user } = mount("ready");
     await loaded();
     await screen.findByText(/TCP\/IP co-op testing weekend/);
     await screen.findByRole("button", { name: "Account" });
     const order: string[] = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 13; i++) {
       await user.tab();
       order.push(focused().getAttribute("aria-label") ?? focused().textContent!.replace(/\s+/g, " ").trim());
     }
@@ -150,7 +150,9 @@ describe("shell", () => {
       "Play",
       "Manage pd2rX",
     ]);
-    expect(order.slice(8).every((t) => /ago/.test(t))).toBe(true);
+    expect(order.slice(8, 11).every((t) => /ago/.test(t))).toBe(true);
+    expect(order[11]).toMatch(/Wheel of Fate/);
+    expect(order[12]).toMatch(/pd2rX wiki/);
   });
 
   it.skipIf(PRODUCTS.length < 2)("arrow keys move within the sidebar list; Enter activates", async () => {
@@ -161,6 +163,18 @@ describe("shell", () => {
     expect(focused().textContent).toBe("Era of Destruction");
     await user.keyboard("{Enter}");
     expect(focused().getAttribute("aria-current")).toBe("page");
+  });
+
+  it("the wheel and wiki cards sit under the news and open by id", async () => {
+    const { api, user } = mount("ready");
+    await loaded();
+    const news = await screen.findByRole("region", { name: "News" });
+    for (const [name, id] of [[/Wheel of Fate/, "wheel"], [/pd2rX wiki/, "wiki"]] as const) {
+      const card = screen.getByRole("button", { name });
+      expect(card.compareDocumentPosition(news) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+      await user.click(card);
+      expect(api.calls.at(-1)).toEqual({ name: "openSocialLink", args: [id] });
+    }
   });
 
   it("sidebar social links sit below the products list and open by id", async () => {
