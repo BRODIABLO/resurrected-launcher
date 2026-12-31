@@ -524,7 +524,7 @@ export async function openProductPage(productId: string): Promise<void> {
 }
 
 /** A sidebar social link or the website's account page (#437), bundled in the launcher; the id picks the URL. */
-export type SocialLink = "github" | "discord" | "kofi" | "account";
+export type SocialLink = "github" | "discord" | "kofi" | "account" | "wheel" | "wiki";
 export async function openSocialLink(link: SocialLink): Promise<void> {
   await invoke("open_social_link", { link });
 }

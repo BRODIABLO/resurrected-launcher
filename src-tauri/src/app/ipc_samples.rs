@@ -179,9 +179,11 @@ fn samples() -> Value {
         SocialLink::Discord => SocialLink::Discord,
         SocialLink::Kofi => SocialLink::Kofi,
         SocialLink::Account => SocialLink::Account,
+        SocialLink::Wheel => SocialLink::Wheel,
+        SocialLink::Wiki => SocialLink::Wiki,
     );
     // Only read by Rust, so the names are written here.
-    let link_names = ["github", "discord", "kofi", "account"];
+    let link_names = ["github", "discord", "kofi", "account", "wheel", "wiki"];
     for (name, link) in link_names.iter().zip(&links) {
         assert_eq!(from_value::<SocialLink>(json!(name)).unwrap(), *link);
     }

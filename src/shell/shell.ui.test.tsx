@@ -130,13 +130,13 @@ describe("shell", () => {
     expect(names(api).slice(before).filter((n) => n !== "startWindowDrag")).toEqual([]);
   });
 
-  it("tab order: window controls → account menu → sidebar → tabs → action row → news", async () => {
+  it("tab order: window controls → account menu → sidebar → tabs → action row → news → pd2rX pages", async () => {
     const { user } = mount("ready");
     await loaded();
     await screen.findByText(/TCP\/IP co-op testing weekend/);
     await screen.findByRole("button", { name: "Account" });
     const order: string[] = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 13; i++) {
       await user.tab();
       order.push(focused().getAttribute("aria-label") ?? focused().textContent!.replace(/\s+/g, " ").trim());
     }
@@ -150,7 +150,9 @@ describe("shell", () => {
       "Play",
       "Manage pd2rX",
     ]);
-    expect(order.slice(8).every((t) => /ago/.test(t))).toBe(true);
+    expect(order.slice(8, 11).every((t) => /ago/.test(t))).toBe(true);
+    expect(order[11]).toMatch(/Wheel of Fate/);
+    expect(order[12]).toMatch(/pd2rX wiki/);
   });
 
   it.skipIf(PRODUCTS.length < 2)("arrow keys move within the sidebar list; Enter activates", async () => {
@@ -161,6 +163,18 @@ describe("shell", () => {
     expect(focused().textContent).toBe("Era of Destruction");
     await user.keyboard("{Enter}");
     expect(focused().getAttribute("aria-current")).toBe("page");
+  });
+
+  it("the wheel and wiki cards sit under the news and open by id", async () => {
+    const { api, user } = mount("ready");
+    await loaded();
+    const news = await screen.findByRole("region", { name: "News" });
+    for (const [name, id] of [[/Wheel of Fate/, "wheel"], [/pd2rX wiki/, "wiki"]] as const) {
+      const card = screen.getByRole("button", { name });
+      expect(card.compareDocumentPosition(news) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+      await user.click(card);
+      expect(api.calls.at(-1)).toEqual({ name: "openSocialLink", args: [id] });
+    }
   });
 
   it("sidebar social links sit below the products list and open by id", async () => {
@@ -401,7 +415,7 @@ describe("product page", () => {
     await loaded();
     const title = screen.getByRole("heading", { level: 1 });
     expect(title.children).toHaveLength(2);
-    expect(screen.getByRole("img", { name: /The Warlock seated on a throne in official Diablo II: Resurrected artwork/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /A ruined cathedral under a full moon/ })).toBeTruthy();
   });
 
   it.skipIf(PRODUCTS.length < 2)("a product without a release: no tabs, ribbon and description; Follow opens the Discord", async () => {
@@ -622,7 +636,7 @@ describe("product page", () => {
     const { user } = mount("ready");
     await user.click(within(await loaded()).getByRole("tab", { name: "Patch Notes" }));
     const banner = (await screen.findAllByRole("img")).find((i) => i.classList.contains("notes-banner"));
-    expect(banner?.getAttribute("alt")).toMatch(/The Warlock seated on a throne/);
+    expect(banner?.getAttribute("alt")).toMatch(/A ruined cathedral under a full moon/);
     expect(banner?.getAttribute("src")).not.toMatch(/^(https?:)?\/\//);
   });
 
@@ -639,7 +653,7 @@ describe("product page", () => {
     await waitFor(() => expect(banner()?.getAttribute("src")).toBe(url));
     fireEvent.error(banner()!);
     await waitFor(() => expect(banner()?.getAttribute("src")).not.toMatch(/^(https?:)?\/\//));
-    expect(banner()?.getAttribute("alt")).toMatch(/The Warlock seated on a throne/);
+    expect(banner()?.getAttribute("alt")).toMatch(/A ruined cathedral under a full moon/);
   });
 
   it("each release: two-line title, summary, divider and tag · date", async () => {

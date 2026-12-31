@@ -48,6 +48,7 @@ The launcher's own:
 | `--raised` | `#1b1819` | cards and hovered sections in Settings |
 | `--veil` | `#0000009e` | the dimmed launcher behind Settings |
 
+- **Type (pd2rX)**: all text is in Exocet, the game's face, except file paths, code and the window signs. The fork's own sizes are in `src/pd2rx.css`; the Inter rules below are upstream's.
 - **Type**: Inter, the website's file, bundled in `src/ui/fonts` (OFL). Titles are weight 770 at −0.045em, section headings 730 at −0.036em, buttons 700. Everything is in sentence case. Text is at least 12px. Monospace (`Consolas`) is for file paths, file names and code; numbers that change use tabular figures. The extra lines in the logo lockups (PD2R's PROJECT, ERA OF DESTRUCTION, CLASSIC) are art.
 - **Corners**: 12px for panels, dialogs, menus, toasts and sidebar tiles; 8px for controls; 6px for rows inside them; pills for badges, switches and the hero label.
 - **Surfaces**: a neutral 1px `--line` border. Only what floats (menus, dialogs, toasts, a mark's name) has a shadow. Red means the main action, an error or a risk, never decoration.
@@ -63,7 +64,7 @@ The launcher's own:
 
 **Sidebar** (113px, on `--bg`), marks only, from the owner's brand sheet:
 - The red Project Resurrected swirl at the top, 44px in a 72px slot, above a 72px divider. The name is its accessible name; it is provisional and lives in one swappable place.
-- The products' marks in this order: ivory PD/2R, ice-blue EOD, crimson C. The group is centred between the two dividers at every window height and never closer than 12px to either. Each is about 34px tall (EOD, the widest, 31px) in a 76px tile, 12px apart: the Riot Client's proportion of mark to tile. PD2R, solid and brightest, is drawn at about 27px so the three look equally heavy, and each is centred by eye, not by its box (the C sits half a pixel right). The product's full name is the button's accessible name, and opens beside the mark on hover and keyboard focus.
+- The products' marks in this order: ivory PD/2R with a red X for pd2rX, ice-blue EOD, crimson C. The group is centred between the two dividers at every window height and never closer than 12px to either. Each is about 34px tall (EOD, the widest, 31px) in a 76px tile, 12px apart: the Riot Client's proportion of mark to tile. PD2R, solid and brightest, is drawn at about 27px so the three look equally heavy, and each is centred by eye, not by its box (the C sits half a pixel right). The product's full name is the button's accessible name, and opens beside the mark on hover and keyboard focus.
 - Mark states, all in the product's own colour:
   - **Idle**: the mark alone, in full colour.
   - **Hover**: a `--panel` tile, a mark 6% larger, light crossing it once, a short bar at the window's edge and the name.
@@ -88,7 +89,7 @@ The launcher's own:
 - Hero copy sits left at about 44% height: a quiet pill ("Playable alpha"), a **title that is always exactly two lines** (scaling between 30px and 58px, or 50px in the 1280×720 window, instead of wrapping), and one line of description (two for EOD at 1280×720).
 - The bottom-left holds the action row. Play is solid red, at least 260px × 60px. Next to it is the 60px `⋯` **Manage** menu (Repair, Clean install…, Open saves folder, Open settings folder, divider, Uninstall… in `--detail`) and one readiness line ("● Ready · alpha 0.4.2 (latest)"). When a secondary button shares the row, the primary narrows to 200px.
 - **Notices** sit directly above the action row: a panel with a `--line` border, or a red one for errors.
-- The bottom-right holds a text-only news feed of cards stacked vertically ([#139](https://github.com/Project-Resurrected/resurrected-launcher/issues/139)), `clamp(300px, 32vw, 440px)` wide (about 330px at 1024, 410px at 1280). Each card is one link on a `--scrim` panel with a 1px `--line` border and 16px × 18px padding: tag · relative date, a 17px headline with ↗, and the item's optional 14px summary in up to two lines. The hero copy narrows so it stays left of the feed. It has no images and no in-launcher article view. **The feed shows announcements and guides only; release notes live in Patch Notes.** An empty feed renders nothing: no NEWS heading and no placeholder ([#183](https://github.com/Project-Resurrected/resurrected-launcher/issues/183)). Source, format and link rules: `docs/specs/news-feed.md`. On PD2R in a build with a League season, the Alpha League panel sits below the cards in the same column, which scrolls when the window is short ([alpha-play-ui.md](alpha-play-ui.md), #328).
+- The bottom-right holds a text-only news feed of cards stacked vertically ([#139](https://github.com/Project-Resurrected/resurrected-launcher/issues/139)), `clamp(300px, 32vw, 440px)` wide (about 330px at 1024, 410px at 1280). Each card is one link on a `--scrim` panel with a 1px `--line` border and 16px × 18px padding: tag · relative date, a 17px headline with ↗, and the item's optional 14px summary in up to two lines. With three cards only the titles show, so they don't cover Rathma; the summary is then the card's hover text. The hero copy narrows so it stays left of the feed. It has no images and no in-launcher article view. **The feed shows announcements and guides only; release notes live in Patch Notes.** An empty feed renders nothing: no NEWS heading and no placeholder ([#183](https://github.com/Project-Resurrected/resurrected-launcher/issues/183)). Source, format and link rules: `docs/specs/news-feed.md`. On PD2R in a build with a League season, the Alpha League panel sits below the cards in the same column, which scrolls when the window is short ([alpha-play-ui.md](alpha-play-ui.md), #328).
 
 **Product page, Patch Notes tab** (approved in #20):
 - Fills the whole main area except the sidebar, with no hero art. It scrolls with a dark scrollbar, and content passes under a solid top fade.
@@ -245,7 +246,7 @@ Target **WCAG 2.2 AA**: 4.5:1 for text, 3:1 for large text (24px, or 18.66px bol
 - Hero art has no visible credit line. Each hero has an accessible name (e.g. "Reign of the Warlock key art (official D2R promotional art)"). The art credit is not shown in the launcher.
 
 **Keyboard and focus** (drafted in #20; check them in implementation):
-- Tab order: window controls (minimise, close) → account/settings menu → sidebar → tabs → main action and its row (or the Patch Notes action) → main content → news feed.
+- Tab order: window controls (minimise, close) → account/settings menu → sidebar → tabs → main action and its row (or the Patch Notes action) → main content → news feed → Wheel of Fate and wiki cards.
 - Arrow keys move within the sidebar list, the tab list and open menus. Enter and Space activate. The vertical Settings section list takes ← → as well as ↑ ↓ (#127).
 - Esc closes the open menu or dialog, the topmost first.
 - Dialogs trap focus, take Tab and Esc even when a disabled or removed control has dropped it, and return it to the control that opened them. Menus return focus to the control that opened them (`⋯` or the account/settings menu trigger).
@@ -259,7 +260,7 @@ Official D2R promotional art, © Blizzard Entertainment, **never presented as mo
 
 | Product | Image | Framing |
 | --- | --- | --- |
-| PD2R | Reign of the Warlock key art | `55% center`, cover |
+| pd2rX | Its own painting: a ruined cathedral under a full moon with Mendeln, Uber Diablo, Rathma and Lucion | `100% center`, cover |
 | EOD | Assassin and Druid art, 2048×863 ([#262](https://github.com/Project-Resurrected/resurrected-launcher/issues/262)) | `2% 0%`, `cover` |
 | Classic | The five original classes around the portal, set at 88% to the right of a 1660×1080 black canvas | `100% 45%`, cover |
 
@@ -277,7 +278,7 @@ Each item has a default to build to unless a later decision replaces it.
 | --- | --- |
 | First-run onboarding | No separate onboarding; use the inline states `d2r-missing`, `d2r-choose` and `loader-missing`. |
 | Splash or loading screen | None. The window opens on the last product, or PD2R. |
-| News feed size | Up to three items, newest first. Offline and empty lines as above. |
+| News feed size | Up to three items, newest first. Offline and empty lines as above. pd2rX adds fixed Wheel of Fate and wiki cards under it. |
 | "Reset player settings" | Not designed. It must be separate from Repair ([#5](https://github.com/Project-Resurrected/resurrected-launcher/issues/5) Q9). |
 | Clean-install recovery for unrecognised files | Before anything is installed: `clean-install` above. With a release installed (an update that meets unrecognised files): not designed; use the `blocked` notice treatment. |
 | Patch Notes contrast and keyboard checks | Not measured. Check them against the targets above during implementation. |

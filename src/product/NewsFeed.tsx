@@ -26,7 +26,7 @@ function NewsList({ items, onOpen }: { items: { item: NewsItem; index: number }[
     <ul className="feed-list">
       {items.map(({ item, index }) => (
         <li key={index}>
-          <button type="button" className="feed-item" onClick={() => onOpen(index)}>
+          <button type="button" className="feed-item" title={item.summary ?? undefined} onClick={() => onOpen(index)}>
             <span className="feed-meta">
               <span className="feed-tag">{item.tag}</span>
               <span aria-hidden="true">·</span> {relativeDate(item.published)}

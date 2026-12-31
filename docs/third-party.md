@@ -54,3 +54,16 @@ The launcher's interface font, as on the website.
 | License | SIL Open Font License 1.1, shipped unchanged as `src/ui/fonts/OFL-Inter.txt` |
 
 Characters outside the subset use the system font.
+
+## Exocet (bundled font)
+
+The pd2rX look's text font: Diablo's own typeface.
+
+| | |
+| --- | --- |
+| Product | Exocet Blizzard OT Medium (`exocet.woff2`, 17,224 bytes) |
+| Author | Jonathan Barnbrook, published by Emigre |
+| Source | pd2rX's `files/data/hd/ui/fonts/exocetblizzardot-medium.otf`, converted to WOFF2 |
+| License | Commercial. The file's own metadata reads "Copyright (c) Emigre Inc, 1991 ... All rights reserved" |
+
+Characters it lacks (arrows and other signs) use the system font.

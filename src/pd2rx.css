@@ -1,0 +1,85 @@
+/* pd2rX's own look, kept out of upstream's files so a sync doesn't conflict with it.
+   All text is in Exocet, the game's own face (`body` in styles.css); only paths and code keep Consolas. */
+@font-face {
+  font-family: Exocet;
+  font-weight: 400 900; /* one weight, never faked bold */
+  font-display: block;
+  src: url("./ui/fonts/exocet.woff2?no-inline") format("woff2");
+}
+
+.title,
+.ribbon,
+.btn,
+.tabs [role="tab"],
+.feed-title,
+.notes-title,
+.notes-heading,
+.notes-toc-toggle,
+.account-title,
+.dialog h2,
+.snav h2,
+.snav [role="tab"],
+.spanel h3 {
+  letter-spacing: 0;
+}
+
+/* Both stop left of Mendeln, who looks out from behind the tree, at every window size. */
+.page .copy .title {
+  font-size: clamp(28px, 3vw, 58px);
+}
+
+.page .copy .description {
+  max-width: 30vw;
+  text-wrap: balance;
+}
+
+/* Exocet's small capitals need a little more size than Inter to be as readable. */
+.ribbon {
+  font-size: 13px;
+}
+
+.btn,
+.tabs [role="tab"] {
+  font-size: 15px;
+}
+
+.act .btn.primary {
+  font-size: 20px;
+}
+
+.feed-meta {
+  font-size: 14px;
+}
+
+.feed-summary,
+.ready-line,
+.menu [role^="menuitem"] {
+  font-size: 15px;
+}
+
+/* The expand sign isn't a letter. */
+.notes-toc-icon {
+  font-family: Inter, system-ui, sans-serif;
+}
+
+/* The wheel and the wiki share the last row of the news column. */
+.link-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.link-cards .feed-item {
+  padding-inline: 14px;
+}
+
+/* Upstream drops the summaries in a short window to fit its League panel, which pd2rX doesn't have. */
+.side .feed-list .feed-summary {
+  display: -webkit-box;
+}
+
+/* Three news cards and that row would cover Rathma: with that many, titles only, and the
+   summary is each card's hover text. */
+.side:has(.feed-list > li:nth-child(3)) .feed-summary {
+  display: none;
+}

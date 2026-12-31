@@ -675,7 +675,9 @@ export default {
     "account": "account",
     "discord": "discord",
     "github": "github",
-    "kofi": "kofi"
+    "kofi": "kofi",
+    "wheel": "wheel",
+    "wiki": "wiki"
   },
   "StartupFailed": [
     {

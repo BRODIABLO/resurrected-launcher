@@ -228,6 +228,7 @@
 }
 
 .win {
+  font-family: Inter, system-ui, sans-serif; /* signs, not letters */
   width: 46px;
   height: var(--titlebar-height);
   font-size: 14px;
@@ -455,7 +456,7 @@
 }
 
 [data-mark="pd2r"] .sheen {
-  mask-image: url("../art/mark-pd2r.svg?no-inline");
+  mask-image: url("../art/mark-pd2rx.svg?no-inline");
 }
 
 [data-mark="09"] .sheen {

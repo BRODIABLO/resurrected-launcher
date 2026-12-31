@@ -48,7 +48,8 @@ pub(crate) fn short_name(product: &ProductId) -> String {
 /// a page (#135). Bundled, never fetched; passes [`news::link`] (tested).
 pub const COMMUNITY_URL: &str = "https://discord.com/invite/KWGqVxmpDR";
 
-/// The sidebar's social icons (#247) and the website's account page (#437): the frontend sends one of these ids, never a URL.
+/// The sidebar's social icons (#247) the website's account page (#437) and
+/// pd2rX's Wheel of Fate and wiki: the frontend sends one of these ids, never a URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SocialLink {
@@ -56,6 +57,8 @@ pub enum SocialLink {
     Discord,
     Kofi,
     Account,
+    Wheel,
+    Wiki,
 }
 
 impl SocialLink {
@@ -65,6 +68,8 @@ impl SocialLink {
             Self::Discord => COMMUNITY_URL,
             Self::Kofi => "https://ko-fi.com/projectresurrected",
             Self::Account => "https://projectd2r.com/members/",
+            Self::Wheel => "https://brodiablo.github.io/pd2rX/wheel/",
+            Self::Wiki => "https://brodiablo.github.io/pd2rX-wiki/",
         }
     }
 }
@@ -269,6 +274,8 @@ mod tests {
             SocialLink::Discord,
             SocialLink::Kofi,
             SocialLink::Account,
+            SocialLink::Wheel,
+            SocialLink::Wiki,
         ]
         .map(SocialLink::url);
         assert_eq!(
@@ -278,6 +285,8 @@ mod tests {
                 "https://discord.com/invite/KWGqVxmpDR",
                 "https://ko-fi.com/projectresurrected",
                 "https://projectd2r.com/members/",
+                "https://brodiablo.github.io/pd2rX/wheel/",
+                "https://brodiablo.github.io/pd2rX-wiki/",
             ]
         );
         let id: SocialLink = serde_json::from_str("\"kofi\"").unwrap();
