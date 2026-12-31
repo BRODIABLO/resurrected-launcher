@@ -17,7 +17,6 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 
 use super::icon::{self, Overlay};
 use super::{request, show_main};
-use crate::alpha::STANDARD_PRODUCT;
 use crate::app::{
     self, Launcher, ProductState, Refusal, OUTCOME_EVENT, PROGRESS_EVENT, STATE_EVENT,
 };
@@ -315,7 +314,9 @@ fn in_tray(state: &ProductState, failed: bool, alone: bool) -> bool {
     state.installed.is_some()
         || state.running.is_some()
         || failed
-        || (alone && state.recommended.is_some() && state.product_id.0 == STANDARD_PRODUCT)
+        || (alone
+            && state.recommended.is_some()
+            && state.product_id.0 == crate::contract::DEFAULT_PRODUCT)
 }
 
 /// The most urgent overlay: an operation's progress, then a problem, a running game
@@ -889,11 +890,12 @@ mod tests {
         assert!(!in_tray(&classic, false, false));
         assert!(!in_tray(&classic, false, true));
         assert!(in_tray(&classic, true, false), "its install failed");
-        let mut pd2r = state(Readiness::NotInstalled, None, "x");
-        assert!(in_tray(&pd2r, false, true));
-        assert!(!in_tray(&pd2r, false, false));
-        pd2r.recommended = None;
-        assert!(!in_tray(&pd2r, false, true));
+        let mut pd2rx = state(Readiness::NotInstalled, None, "x");
+        pd2rx.product_id = ProductId("pd2rx".into());
+        assert!(in_tray(&pd2rx, false, true));
+        assert!(!in_tray(&pd2rx, false, false));
+        pd2rx.recommended = None;
+        assert!(!in_tray(&pd2rx, false, true));
     }
 
     #[test]

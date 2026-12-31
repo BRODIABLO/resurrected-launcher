@@ -116,11 +116,11 @@ impl Preferences {
         found
     }
 
-    /// Moves only `product` to `location`. PD2R's folder is what products without
+    /// Moves only `product` to `location`. pd2rX's folder is what products without
     /// their own use, so `others` are pinned to it before it changes. The very first
     /// choice is every product's.
     pub fn set_location(&mut self, product: &ProductId, location: &Path, others: &[ProductId]) {
-        if product.0 != crate::alpha::STANDARD_PRODUCT {
+        if product.0 != crate::contract::DEFAULT_PRODUCT {
             if self.d2r_location.is_some() {
                 self.product_locations
                     .insert(product.clone(), location.to_path_buf());
@@ -662,12 +662,13 @@ mod tests {
     #[test]
     fn each_product_keeps_its_own_location() {
         let [nine, classic] = ["project-09", "project-classic"].map(|p| ProductId(p.into()));
-        let all = [pd2r(), nine.clone(), classic.clone()];
+        let pd2rx = ProductId("pd2rx".into());
+        let all = [pd2rx.clone(), nine.clone(), classic.clone()];
         let [a, b, c, d] = ["a", "b", "c", "d"].map(absolute);
         let mut p = Preferences::default();
         let at = |p: &Preferences| all.clone().map(|id| p.location_of(&id).map(Path::to_owned));
 
-        // The first choice, from any product, is everyone's: as before for PD2R.
+        // The first choice, from any product, is everyone's: as before for pd2rX.
         p.set_location(&nine, &a, &all);
         assert_eq!(at(&p), [Some(a.clone()), Some(a.clone()), Some(a.clone())]);
         let json = serde_json::to_string(&p).unwrap();
@@ -678,8 +679,8 @@ mod tests {
 
         p.set_location(&nine, &b, &all);
         assert_eq!(at(&p), [Some(a.clone()), Some(b.clone()), Some(a.clone())]);
-        // PD2R's own move leaves Classic, which shared its folder, where it was.
-        p.set_location(&pd2r(), &c, &all);
+        // pd2rX's own move leaves Classic, which shared its folder, where it was.
+        p.set_location(&pd2rx, &c, &all);
         assert_eq!(at(&p), [Some(c.clone()), Some(b.clone()), Some(a.clone())]);
         p.set_location(&classic, &d, &all);
         assert_eq!(at(&p), [Some(c.clone()), Some(b.clone()), Some(d.clone())]);
@@ -687,6 +688,17 @@ mod tests {
         let alpha = ProductId(crate::alpha::ALPHA_PRODUCT.into());
         assert_eq!(p.location_of(&alpha), Some(c.as_path()));
         assert_eq!(p.locations(), [c, b, d]);
+    }
+
+    #[test]
+    fn moving_pd2rx_alone_forgets_its_old_folder() {
+        let pd2rx = ProductId("pd2rx".into());
+        let (a, b) = (absolute("a"), absolute("b"));
+        let mut p = Preferences::default();
+        p.set_location(&pd2rx, &a, &[pd2rx.clone()]);
+        p.set_location(&pd2rx, &b, &[pd2rx.clone()]);
+        assert_eq!(p.location_of(&pd2rx), Some(b.as_path()));
+        assert_eq!(p.locations(), [b]);
     }
 
     #[test]

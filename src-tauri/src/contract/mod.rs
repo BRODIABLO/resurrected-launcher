@@ -39,3 +39,8 @@ pub const CONTRACT_VERSION: u32 = 2;
 /// The provisional umbrella display name. This is the only place it lives; swap it
 /// here (see GLOSSARY.md, web ADR 0004). Never "PD2Resurrect".
 pub const UMBRELLA_DISPLAY_NAME: &str = "pd2rX Launcher";
+
+/// The product this launcher is for: the tray shows it before anything is installed, and
+/// its D2R folder is the one other products share. Upstream uses `alpha::STANDARD_PRODUCT`
+/// (`pd2r`) for this; here that id is only the League's base product.
+pub const DEFAULT_PRODUCT: &str = "pd2rx";
