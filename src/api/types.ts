@@ -23,6 +23,7 @@ import type {
   Recovery,
   ReleaseNotes,
   RunningGame,
+  SocialLink,
   TrayRequest,
 } from "../ipc";
 
@@ -110,7 +111,7 @@ export interface LauncherApi {
   openProductPage(productId: string): Promise<void>;
   /** The project Discord (issue 135), from "Follow for updates on Discord" on products without a page. */
   openCommunityPage(): Promise<void>;
-  openSocialLink(link: "github" | "discord" | "kofi" | "account" | "wheel" | "wiki"): Promise<void>;
+  openSocialLink(link: SocialLink): Promise<void>;
 
   // Project account (#327, #328)
   getAccountStatus(): Promise<AccountStatus>;

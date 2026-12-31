@@ -73,7 +73,13 @@
   padding-inline: 14px;
 }
 
-/* Three news cards and that row would cover Rathma: with that many, titles only. */
+/* Upstream drops the summaries in a short window to fit its League panel, which pd2rX doesn't have. */
+.side .feed-list .feed-summary {
+  display: -webkit-box;
+}
+
+/* Three news cards and that row would cover Rathma: with that many, titles only, and the
+   summary is each card's hover text. */
 .side:has(.feed-list > li:nth-child(3)) .feed-summary {
   display: none;
 }
