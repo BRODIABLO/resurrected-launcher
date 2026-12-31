@@ -695,8 +695,8 @@ mod tests {
         let pd2rx = ProductId("pd2rx".into());
         let (a, b) = (absolute("a"), absolute("b"));
         let mut p = Preferences::default();
-        p.set_location(&pd2rx, &a, &[pd2rx.clone()]);
-        p.set_location(&pd2rx, &b, &[pd2rx.clone()]);
+        p.set_location(&pd2rx, &a, std::slice::from_ref(&pd2rx));
+        p.set_location(&pd2rx, &b, std::slice::from_ref(&pd2rx));
         assert_eq!(p.location_of(&pd2rx), Some(b.as_path()));
         assert_eq!(p.locations(), [b]);
     }
