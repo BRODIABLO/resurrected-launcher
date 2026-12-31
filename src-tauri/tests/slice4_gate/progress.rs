@@ -92,7 +92,10 @@ fn an_injected_download_failure_shows_an_error_and_try_again_succeeds() {
     assert_eq!(view.status, "PD2R: Something went wrong");
     assert_eq!(
         tray_items(&view),
-        ["Try again [retry:pd2r]", "Show what happened [show:pd2r]"]
+        [
+            "Try PD2R again [retry:pd2r]",
+            "Show what happened to PD2R [show:pd2r]"
+        ]
     );
 
     // Try again: the same install, which now downloads in full.
@@ -241,7 +244,10 @@ fn a_game_that_exits_at_startup_reports_its_exit_code() {
     assert_eq!(view.status, "PD2R: The game didn't start");
     assert_eq!(
         tray_items(&view),
-        ["Try again [retry:pd2r]", "Show what happened [show:pd2r]"]
+        [
+            "Try PD2R again [retry:pd2r]",
+            "Show what happened to PD2R [show:pd2r]"
+        ]
     );
     // Try again plays again; a new Play clears the failure.
     let again = rig.play().unwrap();

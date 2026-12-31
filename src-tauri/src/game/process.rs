@@ -1,6 +1,7 @@
 //! Game process tracking (#58): every process whose image is under the selected
 //! D2R root, including games started outside the launcher.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -19,9 +20,19 @@ pub fn running_under(root: &Path, host: &dyn GameHost) -> Result<Vec<RunningGame
     let all = host
         .processes()
         .map_err(|e| LauncherError::new(ErrorCode::Internal, format!("listing processes: {e}")))?;
+    // Many processes share one image; resolving a path opens files, so each distinct
+    // image is resolved once per listing (never kept for the next one).
+    let mut under = HashMap::new();
     Ok(all
         .into_iter()
-        .filter(|p| fold(&p.image).starts_with(&root))
+        .filter(|p| match under.get(&p.image) {
+            Some(known) => *known,
+            None => {
+                let inside = fold(&p.image).starts_with(&root);
+                under.insert(p.image.clone(), inside);
+                inside
+            }
+        })
         .collect())
 }
 
@@ -218,6 +229,48 @@ mod tests {
         let roundabout = sub.join("..").join("SUB").join("missing.exe");
         assert_eq!(fold(&roundabout), fold(&sub).join("MISSING.EXE"));
         assert!(fold(&roundabout).starts_with(fold(root.path())));
+    }
+
+    /// Several processes of one image are each listed, and images outside stay out.
+    #[test]
+    fn every_process_of_a_shared_image_under_the_root_is_found() {
+        struct Host(Vec<RunningGame>);
+        impl GameHost for Host {
+            fn battle_net_install_locations(&self) -> Vec<PathBuf> {
+                Vec::new()
+            }
+            fn processes(&self) -> io::Result<Vec<RunningGame>> {
+                Ok(self.0.clone())
+            }
+            fn product_version(&self, _: &Path) -> io::Result<Option<String>> {
+                Ok(None)
+            }
+            fn spawn(&self, _: &Path, _: &[String], _: &Path) -> io::Result<u32> {
+                unreachable!("listing never spawns")
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("D2R");
+        let beside = tmp.path().join("D2R2");
+        for dir in [&root, &beside] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("D2R.exe"), b"").unwrap();
+        }
+        let game = |pid, image: PathBuf| RunningGame {
+            pid,
+            image,
+            since: 0,
+        };
+        let host = Host(vec![
+            game(1, beside.join("D2R.exe")),
+            game(2, root.join("D2R.exe")),
+            game(3, beside.join("D2R.exe")),
+            game(4, root.join("D2R.exe")),
+            game(5, root.join("d2r.EXE")),
+        ]);
+        let found = running_under(&root, &host).unwrap();
+        let pids: Vec<u32> = found.iter().map(|g| g.pid).collect();
+        assert_eq!(pids, [2, 4, 5]);
     }
 
     #[test]

@@ -61,10 +61,6 @@ pub struct PingResponse {
 pub struct OperationRequest {
     pub product_id: ProductId,
     pub kind: OperationKind,
-    /// The player acknowledged the save-incompatibility warning (ADR 0001).
-    /// Install and update of a save-breaking release are refused without it.
-    #[serde(default)]
-    pub acknowledge_save_breaking: bool,
     /// Explicit consent for [`OperationKind::CleanInstall`]; refused without it.
     #[serde(default)]
     pub consent_clean_install: bool,
@@ -89,14 +85,19 @@ pub struct CancelRequest {
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     Planning,
+    /// Checking and reusing files from another verified installation (#365).
+    Reusing,
     Downloading,
     Extracting,
     Verifying,
+    Packing,
     Activating,
     Committing,
     CleaningUp,
     /// Resolving an interrupted transaction found at startup.
     Recovering,
+    /// Preflight, access, save sync and spawning after Alpha setup (#365).
+    Launching,
 }
 
 /// Progress event emitted while an operation runs.
@@ -158,9 +159,6 @@ pub enum OperationOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrayAction {
-    /// Install or Update was chosen for a save-breaking release: show its dialog
-    /// (ADR 0001). The event also carries `kind`, the operation chosen.
-    SaveBreaking,
     /// Show what happened after a failure.
     ShowWhatHappened,
     /// Quit was chosen while an operation runs.
@@ -191,7 +189,6 @@ mod tests {
         let req = req.into_current().unwrap();
         assert_eq!(req.product_id, ProductId("pd2r".into()));
         assert_eq!(req.kind, OperationKind::CleanInstall);
-        assert!(!req.acknowledge_save_breaking);
         assert!(!req.consent_clean_install);
         assert!(!req.record_only);
     }

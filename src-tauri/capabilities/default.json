@@ -41,6 +41,15 @@
     "allow-open-product-page",
     "allow-open-community-page",
     "allow-open-social-link",
+    "allow-get-account-status",
+    "allow-sign-in",
+    "allow-cancel-sign-in",
+    "allow-sign-out",
+    "allow-get-alpha-access",
+    "allow-get-alpha-challenges",
+    "allow-get-alpha-league-status",
+    "allow-play-alpha",
+    "allow-update-alpha",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

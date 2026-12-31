@@ -227,6 +227,9 @@ pub struct Rig {
 
 impl Rig {
     fn on(server: &'static FixtureServer) -> Self {
+        // Crashes here are injected, never power loss: durable flushes only cost time.
+        #[cfg(debug_assertions)]
+        resurrected_launcher_lib::install::journal::skip_flushes_on_this_thread();
         let state_dir = tempfile::tempdir().unwrap();
         Self {
             game: DisposableGame::new(),
@@ -324,7 +327,6 @@ pub struct Op {
     pub manifest: ReleaseManifest,
     pub installed: Option<ReleaseManifest>,
     pub consent_clean_install: bool,
-    pub acknowledge_save_breaking: bool,
 }
 
 impl Op {
@@ -341,7 +343,6 @@ impl Op {
             manifest,
             installed,
             consent_clean_install: kind == CleanInstall,
-            acknowledge_save_breaking: false,
         }
     }
 
@@ -353,8 +354,6 @@ impl Op {
             release_sha256: sha256(&self.release.manifest_json),
             installed: self.installed.as_ref(),
             earlier: &[],
-            history: &[],
-            acknowledge_save_breaking: self.acknowledge_save_breaking,
             consent_clean_install: self.consent_clean_install,
         }
     }

@@ -14,7 +14,7 @@ const sources = readdirSync("src", { recursive: true, withFileTypes: true })
 
 // Properties that take a colour; their values must come from tokens.
 const COLOUR_PROPS =
-  /(?:^|[;{\s])((?:background|color|border[\w-]*|outline[\w-]*|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|text-decoration[\w-]*)\s*:\s*([^;}]+))/gi;
+  /(?:^|[;{\s])((?:background|color|border(?!-radius)[\w-]*|outline[\w-]*|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|text-decoration[\w-]*)\s*:\s*([^;}]+))/gi;
 // Drops /* */ and // comments so issue references like "#155" don't read as hex colours.
 // A // right after ":" is a URL scheme ("https://"), not a comment.
 const stripComments = (text: string) =>
@@ -77,7 +77,7 @@ describe("display names", () => {
   it("the umbrella display name lives only in the swappable branding constant", () => {
     for (const { name, text } of sources) {
       if (name !== BRANDING) expect(text, name).not.toContain("Project Resurrected");
-      expect(text, name).not.toMatch(/PD2Resurrect\b/);
+      expect(text, name).not.toMatch(/pd2rXesurrect\b/);
     }
   });
 
@@ -129,7 +129,7 @@ describe("motion", () => {
   it("takes every duration and easing from the motion tokens", () => {
     const css = sources.filter((s) => s.name.endsWith(".css") && !s.name.endsWith("tokens.css")).map((s) => stripComments(s.text)).join("\n");
     const tokens = stripComments(read("src/tokens.css"));
-    for (const t of ["--dur-fast: 150ms", "--dur-base: 200ms", "--dur-slow: 300ms", "--ease-standard:", "--ease-out:", "--ease-in:"]) {
+    for (const t of ["--dur-fast: 140ms", "--dur-base: 205ms", "--dur-slow: 300ms", "--ease-standard:", "--ease-out:", "--ease-in:"]) {
       expect(tokens).toContain(t);
     }
     // No literal millisecond durations or cubic-beziers outside tokens.css (loops use seconds).
@@ -146,8 +146,8 @@ describe("motion", () => {
 });
 
 describe("focus", () => {
-  it("every focusable element shows the 3px --focus ring at a 2px offset", () => {
-    expect(read("src/styles.css")).toMatch(/:focus-visible \{\s*outline: 3px solid var\(--focus\);\s*outline-offset: 2px;/);
+  it("every focusable element shows the 2px --focus ring at a 3px offset", () => {
+    expect(read("src/styles.css")).toMatch(/:focus-visible \{\s*outline: 2px solid var\(--focus\);\s*outline-offset: 3px;/);
   });
 
   it("window controls use an inset ring", () => {

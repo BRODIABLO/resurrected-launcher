@@ -304,7 +304,7 @@ fn valid_release_manifest_describes_the_release() {
     assert_eq!(m.inventory.files().len(), 6);
     assert_eq!(m.inventory.empty_dirs(), [path("d2rloader/patches")]);
     assert_eq!(m.mod_folder(), "PD2R");
-    assert!(!m.is_save_breaking());
+    assert!(m.saves.incompatibility_notice.is_none());
     assert_eq!(
         m.compatibility.game_builds[0].platform,
         Platform::WindowsX64

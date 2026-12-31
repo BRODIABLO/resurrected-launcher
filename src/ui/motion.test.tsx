@@ -10,8 +10,10 @@ import { HeroArt } from "../product/Hero";
 import { PRODUCTS } from "../products";
 import { Ghosted, GHOST_MAX_MS, MOTION } from "./motion";
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await Promise.resolve();
+  document.querySelectorAll(".ghost-out").forEach((g) => g.remove()); // a dialog's copy is on the body
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -97,6 +99,18 @@ describe("ghost copies of a view", () => {
   });
 });
 
+it("a copy keeps the place its scroller was at", async () => {
+  motion(false);
+  const user = userEvent.setup();
+  render(<Opener />);
+  await user.click(screen.getByText("open"));
+  // jsdom lays nothing out, so a scroll position is only what was last set.
+  screen.getByText("body").scrollTop = 120;
+  await user.keyboard("{Escape}");
+  await act(async () => {});
+  expect(document.querySelector(".ghost-out p")!.scrollTop).toBe(120);
+});
+
 describe("view switches are never see-through", () => {
   const read = (f: string) => readFileSync(f, "utf8");
   // The body of the first rule/at-rule whose head is `head` (no nested braces beyond keyframe steps).
@@ -156,7 +170,7 @@ describe("view switches are never see-through", () => {
   });
 });
 
-describe("product switch: the hero art crossfades, nothing else animates", () => {
+describe.skipIf(PRODUCTS.length < 2)("product switch: the hero art crossfades, nothing else animates", () => {
   function Pick() {
     const [i, setI] = useState(0);
     return (

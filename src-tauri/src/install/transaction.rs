@@ -82,6 +82,11 @@ pub struct Plan {
 /// [`ErrorCode::Cancelled`] to cancel); after `LiveVerified` nothing is asked.
 pub trait Steps {
     fn perform(&mut self, boundary: Boundary, paths: &Paths) -> Result<(), LauncherError>;
+
+    /// Physical inventory finalized by staging, before any live move is journaled.
+    fn prepared_plan(&self) -> Option<&Plan> {
+        None
+    }
 }
 
 /// Injected dependencies. Production: [`crate::contract::NoFaults`],
@@ -201,11 +206,25 @@ impl Tx<'_> {
             })
         };
         let mut entries = Vec::new();
+        let mpq = super::packed::path(&p.root);
+        let swaps_mpq = plan.to_live.contains(&mpq)
+            && plan.to_backup.contains(&mpq)
+            && p.root.join(mpq.as_str()).is_file()
+            && matches!(&plan.record, RecordChange::Set(record)
+                if record.get("packed_archive").is_some_and(|v| !v.is_null()));
         match b {
             Boundary::LiveMovedToBackup => {
                 for x in &plan.to_backup {
+                    if swaps_mpq && x == &mpq {
+                        continue;
+                    }
                     let from = confined(&p.root, x)?;
-                    if !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_file()) {
+                    let loose = x == &mpq
+                        && plan.to_live.contains(&mpq)
+                        && plan.kind == OperationKind::Update;
+                    if !std::fs::symlink_metadata(&from)
+                        .is_ok_and(|m| m.is_file() || (loose && super::journal::real_dir(&m)))
+                    {
                         return Err(LauncherError::new(
                             ErrorCode::InventoryMismatch,
                             format!("managed file {x} is not a regular file in the live root"),
@@ -257,6 +276,10 @@ impl Tx<'_> {
                     });
                 }
                 for x in &plan.to_live {
+                    if swaps_mpq && x == &mpq {
+                        entries.push(Entry::SwapMpq { rollback: false });
+                        continue;
+                    }
                     let to = confined(&p.root, x)?;
                     // Live dirs this step creates are journaled so rollback removes them.
                     let mut missing: Vec<_> = to
@@ -353,7 +376,7 @@ impl Tx<'_> {
             let mut saved = Instant::now();
             for (i, entry) in entries.iter().enumerate() {
                 self.check(b, FaultPoint::BeforeEntry(i))?;
-                match entry.on_disk() {
+                match entry.on_disk_in(&self.j.paths) {
                     EntryOnDisk::NotDone => entry.apply(&self.j.paths)?,
                     EntryOnDisk::Done => {}
                     EntryOnDisk::Conflict => {
@@ -384,7 +407,14 @@ impl Tx<'_> {
                     .commit(&self.j.paths.root, &self.j.plan.record)?,
                 Boundary::RollbackVerified => self.verify_rollback()?,
                 _ => match steps {
-                    Some(s) => s.perform(b, &self.j.paths)?,
+                    Some(s) => {
+                        s.perform(b, &self.j.paths)?;
+                        if b == Boundary::StagedInventoryVerified {
+                            if let Some(plan) = s.prepared_plan() {
+                                self.j.plan = plan.clone();
+                            }
+                        }
+                    }
                     None => {
                         return Err(Halt::Error(LauncherError::new(
                             ErrorCode::Internal,
@@ -405,6 +435,15 @@ impl Tx<'_> {
     }
 
     fn verify_rollback(&self) -> Result<(), LauncherError> {
+        if self
+            .record(Boundary::StagedMovedToLive)
+            .any(|entry| matches!(entry, Entry::SwapMpq { .. }))
+            && (Entry::SwapMpq { rollback: true }).on_disk_in(&self.j.paths) != EntryOnDisk::Done
+        {
+            return Err(recovery_required(
+                "the previous MPQ is not back in the live root",
+            ));
+        }
         let out_of_live: Vec<_> = self
             .renames(Boundary::LiveMovedToBackup)
             .chain(self.renames(Boundary::CleanInstallBackupMade))

@@ -304,9 +304,10 @@ pub struct Launcher {
     pub(super) catalog: Mutex<CatalogState>,
     /// Set once startup recovery finished; Play is refused before.
     pub(super) recovered: AtomicBool,
-    /// Exit watchers running now. The game watcher announces a game only while
-    /// none runs, so a Play (which starts its own) is not announced twice.
-    pub(super) exit_watches: AtomicUsize,
+    /// Exit watchers running now: the D2R root and, for a Play, its product. The game
+    /// watcher announces a game only while none runs for its root, so a Play (which
+    /// starts its own) is not announced twice.
+    pub(super) exit_watches: Mutex<Vec<(PathBuf, Option<ProductId>)>>,
     /// The last `detect_game_locations` reply, for `select_game_location`.
     pub(super) detected: Mutex<Vec<GameLocation>>,
     /// Products whose last Play ended within the startup window.
@@ -317,6 +318,14 @@ pub struct Launcher {
     /// A game gone this soon after Play failed to start: [`STARTUP_WINDOW`]
     /// unless a test shortens it.
     pub startup_window: Duration,
+    /// The loader build Alpha preflight trusts: always [`crate::alpha::ALPHA_LOADER`]
+    /// outside unit tests, which install fixture loader bytes instead.
+    #[cfg(test)]
+    pub(super) alpha_loader: &'static crate::alpha::TrustedLoader,
+    /// The staged Alpha manifest hash provisioning trusts (#338): always
+    /// `PROJECT_ALPHA_MANIFEST_SHA256` outside unit tests.
+    #[cfg(test)]
+    pub(super) alpha_manifest: Mutex<Option<crate::contract::Sha256Digest>>,
     /// Recent operation errors, oldest first, for diagnostics.
     pub(super) recent_errors: Mutex<Vec<LauncherError>>,
     /// The last previewed and the last saved diagnostics report.
@@ -341,16 +350,20 @@ fn quitting() -> LauncherError {
 
 impl Running {
     /// [`ErrorCode::OperationInProgress`] while `product` has an operation or
-    /// recovery running, or the launcher is quitting.
-    fn refuse(&self, product: &ProductId) -> Result<(), LauncherError> {
+    /// recovery running, while the hidden Alpha product is being provisioned
+    /// (#338: it reads Standard's install), or the launcher is quitting.
+    pub(super) fn refuse(&self, product: &ProductId) -> Result<(), LauncherError> {
         if self.quitting {
             return Err(quitting());
         }
-        if self.ops.contains_key(product) || self.recovering.contains(product) {
-            return Err(LauncherError::new(
-                ErrorCode::OperationInProgress,
-                format!("{} already has an operation running", product.0),
-            ));
+        let alpha = ProductId(crate::alpha::ALPHA_PRODUCT.to_owned());
+        for p in [product, &alpha] {
+            if self.ops.contains_key(p) || self.recovering.contains(p) {
+                return Err(LauncherError::new(
+                    ErrorCode::OperationInProgress,
+                    format!("{} already has an operation running", p.0),
+                ));
+            }
         }
         Ok(())
     }
@@ -395,10 +408,10 @@ impl From<Refusal> for LauncherError {
 /// The install host plus whole-process tracking: every preflight (and its
 /// recheck before the first live mutation) also refuses with `GameRunning` while
 /// any process runs under the D2R root.
-struct GameAware<'a> {
-    host: &'a dyn Host,
-    game: &'a dyn GameHost,
-    d2r: &'a Path,
+pub(super) struct GameAware<'a> {
+    pub(super) host: &'a dyn Host,
+    pub(super) game: &'a dyn GameHost,
+    pub(super) d2r: &'a Path,
 }
 
 impl Host for GameAware<'_> {
@@ -433,8 +446,6 @@ struct Resolved {
     release: Release,
     installed: Option<Release>,
     earlier: Vec<ReleaseManifest>,
-    history: Vec<ReleaseManifest>,
-    acknowledge_save_breaking: bool,
     consent_clean_install: bool,
 }
 
@@ -447,8 +458,6 @@ impl Resolved {
             release_sha256: self.release.sha256,
             installed: self.installed.as_ref().map(|r| &r.manifest),
             earlier: &self.earlier,
-            history: &self.history,
-            acknowledge_save_breaking: self.acknowledge_save_breaking,
             consent_clean_install: self.consent_clean_install,
         }
     }
@@ -485,11 +494,15 @@ impl Launcher {
             hashes: BuildHashCache::default(),
             catalog: Mutex::new(CatalogState::NotRefreshed),
             recovered: AtomicBool::new(false),
-            exit_watches: AtomicUsize::new(0),
+            exit_watches: Mutex::default(),
             detected: Mutex::default(),
             startup: Mutex::default(),
             handoff_grace: HANDOFF_GRACE,
             startup_window: STARTUP_WINDOW,
+            #[cfg(test)]
+            alpha_loader: &crate::alpha::ALPHA_LOADER,
+            #[cfg(test)]
+            alpha_manifest: Mutex::new(None),
             recent_errors: Mutex::default(),
             exported: Mutex::default(),
         }
@@ -544,25 +557,29 @@ impl Launcher {
         }
     }
 
-    /// The selected D2R root, refused when it or a parent folder is a link.
-    pub(super) fn d2r_root(&self, state: &StateStore) -> Result<PathBuf, LauncherError> {
+    /// `product`'s D2R root, refused when it or a parent folder is a link.
+    pub(super) fn d2r_root(
+        &self,
+        state: &StateStore,
+        product: &ProductId,
+    ) -> Result<PathBuf, LauncherError> {
         let d2r = state
             .preferences()
-            .d2r_location
-            .clone()
+            .location_of(product)
+            .map(Path::to_path_buf)
             .ok_or_else(|| invalid("no D2R location is selected"))?;
         super::game::refuse_linked_root(&d2r)?;
         Ok(d2r)
     }
 
-    /// The D2R location from Preferences and the manifests `req` acts on: the
+    /// The product's D2R location from Preferences and the manifests `req` acts on: the
     /// recommended release for install, adopt, update and clean install; the
     /// installed one for repair and uninstall.
     fn resolve(&self, req: &OperationRequest) -> Result<Resolved, LauncherError> {
         use OperationKind::*;
         let (d2r, installed, release) = {
             let mut state = locked(&self.state)?;
-            let d2r = self.d2r_root(&state)?;
+            let d2r = self.d2r_root(&state, &req.product_id)?;
             let record = state.installed_release(&req.product_id).cloned();
             let installed = match &record {
                 Some(r) => Some(self.releases.installed(&mut state, r)?),
@@ -584,21 +601,12 @@ impl Launcher {
         } else {
             Vec::new()
         };
-        let history = if installed.is_some() && matches!(req.kind, Install | Update | CleanInstall)
-        {
-            let id = &release.manifest.release_id;
-            self.releases.earlier(&self.state, &req.product_id, id)
-        } else {
-            Vec::new()
-        };
         Ok(Resolved {
             kind: req.kind,
             d2r,
             release,
             installed,
             earlier,
-            history,
-            acknowledge_save_breaking: req.acknowledge_save_breaking,
             consent_clean_install: req.consent_clean_install,
         })
     }
@@ -637,7 +645,7 @@ impl Launcher {
             ),
             (&insp.preserved, &insp.backup_only, &insp.conflicts),
             &insp.settings_reset,
-            (&insp.save_breaking_notice, insp.breaks_saves, &insp.expect),
+            &insp.expect,
         );
         let digest = Sha256::digest(format!("{stable:?}"));
         let token = digest.iter().map(|b| format!("{b:02x}")).collect();
@@ -650,7 +658,6 @@ impl Launcher {
 pub struct ReleaseSummary {
     pub release_id: String,
     pub display_version: String,
-    pub save_breaking: bool,
 }
 
 impl ReleaseSummary {
@@ -658,7 +665,6 @@ impl ReleaseSummary {
         Self {
             release_id: m.release_id.clone(),
             display_version: m.display_version.clone(),
-            save_breaking: m.is_save_breaking(),
         }
     }
 }
@@ -702,10 +708,6 @@ pub struct InspectionView {
     pub settings_reset: Vec<ConflictView>,
     /// Non-empty: start is refused until resolved.
     pub conflicts: Vec<ConflictView>,
-    pub save_breaking_notice: Option<String>,
-    /// The target release is save-breaking or the update skips over a save-breaking
-    /// release: the player must acknowledge before the update starts (#213).
-    pub breaks_saves: bool,
     pub space_needed: u64,
     /// Bytes this operation downloads: the complete archive (schema 3) or only the
     /// packs it needs (schema 4, #295).
@@ -727,8 +729,6 @@ impl InspectionView {
             backup_only: insp.backup_only,
             settings_reset: insp.settings_reset.into_iter().map(view).collect(),
             conflicts: insp.conflicts.into_iter().map(view).collect(),
-            save_breaking_notice: insp.save_breaking_notice,
-            breaks_saves: insp.breaks_saves,
             space_needed: insp.plan.space.total(),
             download_bytes: insp.plan.space.download,
             token,
@@ -764,7 +764,7 @@ pub enum RecoveryView {
 
 /// Turns the transaction's boundary checks and counts into progress events;
 /// never injects.
-struct Progress<F> {
+pub(super) struct Progress<F> {
     product_id: ProductId,
     kind: OperationKind,
     reached: Mutex<Option<Boundary>>,
@@ -776,7 +776,7 @@ struct Progress<F> {
 }
 
 impl<F: Fn(ProgressEvent)> Progress<F> {
-    fn new(product_id: ProductId, kind: OperationKind, emit: F) -> Self {
+    pub(super) fn new(product_id: ProductId, kind: OperationKind, emit: F) -> Self {
         Self {
             product_id,
             kind,
@@ -785,6 +785,17 @@ impl<F: Fn(ProgressEvent)> Progress<F> {
             counted: Mutex::new(None),
             emit,
         }
+    }
+
+    pub(super) fn set_phase(&self, next: Phase) {
+        let boundary = self.reached.lock().map(|b| *b).unwrap_or(None);
+        if let Ok(mut current) = self.phase.lock() {
+            *current = next;
+        }
+        if let Ok(mut counted) = self.counted.lock() {
+            *counted = None;
+        }
+        (self.emit)(self.event(next, boundary));
     }
 
     fn event(&self, phase: Phase, boundary: Option<Boundary>) -> ProgressEvent {
@@ -876,8 +887,33 @@ impl<F: Fn(ProgressEvent) + Send + Sync> FaultInjector for Progress<F> {
         self.count(done, total, false)
     }
 
+    fn packing(&self, done: u64, total: u64, verifying: bool) {
+        let next = if verifying {
+            Phase::Verifying
+        } else {
+            Phase::Packing
+        };
+        let changed = if let Ok(mut phase) = self.phase.lock() {
+            let c = *phase != next;
+            *phase = next;
+            c
+        } else {
+            false
+        };
+        if changed {
+            if let Ok(mut counted) = self.counted.lock() {
+                *counted = None;
+            }
+        }
+        self.count(done, total, true);
+    }
+
     fn files(&self, done: u64, total: u64) {
         self.count(done, total, true)
+    }
+
+    fn reusing(&self) {
+        self.set_phase(Phase::Reusing);
     }
 }
 
@@ -998,9 +1034,9 @@ pub async fn start_operation<R: Runtime>(
 
 /// Frees a product's `running` entry when dropped, so a panic or error between
 /// reserving and starting never leaves it reserved (#53 item 6).
-struct Reservation {
-    launcher: Arc<Launcher>,
-    product_id: ProductId,
+pub(super) struct Reservation {
+    pub(super) launcher: Arc<Launcher>,
+    pub(super) product_id: ProductId,
 }
 
 impl Drop for Reservation {
@@ -1073,7 +1109,7 @@ impl Launcher {
         let d2r = {
             let mut running = self.running();
             running.refuse(product_id)?;
-            let d2r = self.d2r_root(&*locked(&self.state)?)?;
+            let d2r = self.d2r_root(&*locked(&self.state)?, product_id)?;
             self.refuse_if_game_running(&d2r)?;
             running.recovering.insert(product_id.clone());
             d2r

@@ -46,7 +46,7 @@ const ToastContext = createContext<ToastApi | null>(null);
 
 export const TOAST_MS = 6000;
 /** The exit animation's length (`.toast.leaving` in ui.css). */
-export const TOAST_EXIT_MS = MOTION.base;
+export const TOAST_EXIT_MS = MOTION.fast;
 
 export function useToast(): ToastApi {
   const api = useContext(ToastContext);
@@ -54,7 +54,7 @@ export function useToast(): ToastApi {
   return api;
 }
 
-/** Bottom-right toasts. Information is muted and auto-dismisses; errors are accent and stay. */
+/** Bottom-right toasts. Information is muted and auto-dismisses; errors are outlined in red and stay. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(1);

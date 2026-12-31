@@ -1,0 +1,41 @@
+{
+  "product_id": "pd2r-alpha",
+  "release_id": "pd2r-alpha-league-fixture-1",
+  "display_version": "real layout 1",
+  "install_root": "mods/PD2RLeague",
+  "shipped_defaults": ["d2rloader/config/filter.json"],
+  "empty_dirs": [],
+  "compatibility": {
+    "game_builds": [
+      {
+        "build": "fixture-build-1",
+        "platform": "windows_x64",
+        "executable": "D2R.exe",
+        "size": 41943040,
+        "sha256": "9095bdb859308b62acf04036ffd4adfe366d7f737d276eb6c46ae434f3816c9b"
+      }
+    ],
+    "loader_versions": ["1.4.0-beta"],
+    "loader_builds": [
+      {
+        "version": "1.4.0-beta",
+        "file": "D2RLoader.exe",
+        "size": 18,
+        "sha256": "7ad60bd18ee2257e0ad82670453c27ca38910b88147ebd6d260e03fa2a1b2585"
+      },
+      {
+        "version": "1.4.0-beta",
+        "file": "D2RCore.dll",
+        "size": 19,
+        "sha256": "c900374c82920cc8aa9f4205515cbd9e733d3650cfcf27f12370b16174ea9721"
+      }
+    ],
+    "required_settings": []
+  },
+  "saves": {
+    "folder": "PD2RLeague",
+    "save_breaking": false,
+    "incompatibility_notice": null,
+    "loader_save_format": null
+  }
+}

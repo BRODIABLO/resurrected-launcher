@@ -39,8 +39,6 @@ pub enum ErrorCode {
     UnsafeArchiveEntry,
     /// Files on disk do not match the [`super::ExpectedInventory`].
     InventoryMismatch,
-    /// A save-breaking release was requested without the acknowledgement (ADR 0001).
-    SaveBreakingNotAcknowledged,
     /// Clean install was requested without explicit consent.
     CleanInstallConsentRequired,
     /// An edited mandatory setting conflicts with the new release; nothing was changed.
@@ -62,6 +60,17 @@ pub enum ErrorCode {
     ProductNotInstalled,
     /// Starting `D2RLoader.exe` failed.
     LaunchFailed,
+    /// The Project account service is not part of this build or did not answer.
+    /// A stored session is kept (#327).
+    AccountUnavailable,
+    /// The request needs a Project account session and there is none (#327).
+    NotSignedIn,
+    /// The account service refused the sign-in or request (#327).
+    SignInRefused,
+    /// A D2RLoader setting or configuration file prevents Alpha League from starting (#361).
+    AlphaLoaderSettings,
+    /// The Alpha League season has ended or is frozen (#425).
+    AlphaSeasonClosed,
 }
 
 /// Error with a stable [`ErrorCode`] and a diagnostic message.

@@ -1,6 +1,6 @@
 //! The 16px tray icon, drawn at runtime so the progress bar can show any %: the
-//! `/` mark with thickened strokes on its own dark square (readable on dark and
-//! light taskbars), plus one overlay per state.
+//! swirl on its own dark square (readable on dark and light taskbars), plus one
+//! overlay per state.
 
 use tauri::image::Image;
 
@@ -11,6 +11,26 @@ const ACCENT: Rgba = [0xe3, 0x35, 0x3d, 0xff]; // --accent
 const LINE: Rgba = [0x35, 0x32, 0x33, 0xff]; // --line
 const BUTTON: Rgba = [0xc7, 0x2d, 0x37, 0xff]; // --button
 const WHITE: Rgba = [0xff, 0xff, 0xff, 0xff];
+
+/// The swirl's coverage per pixel, one hex digit each: the 16px layer of `icons/icon.ico`.
+const MARK: [&[u8; SIZE]; SIZE] = [
+    b"0000006000000000",
+    b"000000cfc0000000",
+    b"00007cffff003000",
+    b"003fffffffc06000",
+    b"00effffffff03800",
+    b"06f60000aff33f00",
+    b"2900af8009f35fa0",
+    b"400ff90000f0bfd0",
+    b"00fff0000080ffb0",
+    b"04fff000000eff40",
+    b"0afff05003efff50",
+    b"0cfff91ffffffff2",
+    b"0affff21fffffd00",
+    b"0477fff201540000",
+    b"00006fff90000000",
+    b"0000006059500000",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overlay {
@@ -28,15 +48,19 @@ pub enum Overlay {
 /// RGBA pixels, row by row.
 pub fn pixels(overlay: Overlay) -> Vec<u8> {
     let mut px = [[BG; SIZE]; SIZE];
-    // The mark: a slash three pixels thick from bottom-left to top-right.
-    for (y, row) in px.iter_mut().enumerate() {
-        for (x, p) in row.iter_mut().enumerate() {
-            if (3..=12).contains(&x) && (x + y).abs_diff(15) <= 1 {
-                *p = ACCENT;
+    for (row, mark) in px.iter_mut().zip(MARK) {
+        for (p, digit) in row.iter_mut().zip(mark) {
+            let cover = char::from(*digit).to_digit(16).unwrap_or(0);
+            for (c, accent) in p.iter_mut().zip(ACCENT) {
+                *c = ((u32::from(*c) * (15 - cover) + u32::from(accent) * cover) / 15) as u8;
             }
         }
     }
     let mut badge = |fill: Rgba, glyph: &[(usize, usize)]| {
+        // A dark edge keeps the square apart from the mark.
+        for row in &mut px[8..] {
+            row[8..].fill(BG);
+        }
         for row in &mut px[9..] {
             row[9..].fill(fill);
         }
@@ -74,6 +98,7 @@ pub fn pixels(overlay: Overlay) -> Vec<u8> {
         }
         Overlay::Progress(pct) => {
             let filled = usize::from(pct.min(100)) * SIZE / 100;
+            px[12].fill(BG); // the same dark edge
             for row in &mut px[13..] {
                 for (x, p) in row.iter_mut().enumerate() {
                     *p = if x < filled { ACCENT } else { LINE };
@@ -102,7 +127,7 @@ mod tests {
         let px = pixels(Overlay::Idle);
         assert_eq!(px.len(), SIZE * SIZE * 4);
         assert_eq!(at(&px, 0, 0), BG);
-        assert_eq!(at(&px, 7, 8), ACCENT);
+        assert_eq!(at(&px, 3, 10), ACCENT);
         assert_eq!(at(&px, 13, 13), BG);
     }
 

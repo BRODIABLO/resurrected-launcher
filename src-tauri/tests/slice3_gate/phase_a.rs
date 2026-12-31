@@ -125,7 +125,10 @@ fn phase_a(d2r: &Path, release: Release, game: GateHost, watch: &[PathBuf]) -> F
     rig.releases.0.lock().unwrap().push(release.clone());
 
     // Checklist 4: detection, then browsing.
-    let detected: Vec<GameLocation> = data(rig.invoke("detect_game_locations", json!({})).unwrap());
+    let detected: Vec<GameLocation> = data(
+        rig.invoke("detect_game_locations", json!({ "product_id": "pd2r" }))
+            .unwrap(),
+    );
     let canonical = fs::canonicalize(d2r).unwrap();
     assert!(
         detected
@@ -134,11 +137,15 @@ fn phase_a(d2r: &Path, release: Release, game: GateHost, watch: &[PathBuf]) -> F
         "detection listed the copy: {detected:?}"
     );
     rig.desktop.will_pick(not_d2r.path());
-    let refused = rig.invoke("choose_game_location", json!({})).unwrap_err();
+    let refused = rig
+        .invoke("choose_game_location", json!({ "product_id": "pd2r" }))
+        .unwrap_err();
     assert_eq!(code(refused), "d2r_not_found");
     rig.desktop.will_pick(d2r);
-    let location: Option<GameLocation> =
-        data(rig.invoke("choose_game_location", json!({})).unwrap());
+    let location: Option<GameLocation> = data(
+        rig.invoke("choose_game_location", json!({ "product_id": "pd2r" }))
+            .unwrap(),
+    );
     let location = location.unwrap();
     assert_eq!(location.store, GameStore::Unknown);
 
@@ -179,6 +186,7 @@ fn phase_a(d2r: &Path, release: Release, game: GateHost, watch: &[PathBuf]) -> F
             manifest_sha256: release.sha256,
             installed_at: 0,
             verified: true,
+            packed_archive: None,
             d2r_location: Some(d2r.to_owned()),
         })
         .unwrap();

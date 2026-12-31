@@ -1,0 +1,266 @@
+{
+ "access-without-challenges": {
+  "request": "GET /v1/projects/pd2r/access",
+  "status": 200,
+  "body": {
+   "eligible": true,
+   "season": "alpha-1",
+   "build": "pd2r-alpha-test",
+   "tables": "0e686610ce391161e8f060b0c8e0c3a9dce734f99a350ff97594e3f088f5afe3",
+   "frozen": false,
+   "modes": [
+    "softcore",
+    "hardcore"
+   ]
+  }
+ },
+ "challenges-none": {
+  "request": "GET /v1/projects/pd2r/challenges",
+  "status": 404,
+  "body": {
+   "error": "not_found"
+  }
+ },
+ "standings-empty": {
+  "request": "GET /v1/projects/pd2r/standings",
+  "status": 200,
+  "body": {
+   "season": "alpha-1",
+   "frozen": false,
+   "status": "provisional",
+   "softcore": [],
+   "hardcore": []
+  }
+ },
+ "access": {
+  "request": "GET /v1/projects/pd2r/access",
+  "status": 200,
+  "body": {
+   "eligible": true,
+   "season": "alpha-1",
+   "build": "pd2r-alpha-test",
+   "tables": "0e686610ce391161e8f060b0c8e0c3a9dce734f99a350ff97594e3f088f5afe3",
+   "frozen": false,
+   "modes": [
+    "softcore",
+    "hardcore"
+   ],
+   "compatible_upload_builds": [
+    "pd2r-alpha-previous"
+   ],
+   "challenge_catalog_sha256": "ec33d2d40ad4e0604bb7974765c327e9b8fefe720c65e357ea52ec0a51d478a7"
+  }
+ },
+ "access-unauthenticated": {
+  "request": "GET /v1/projects/pd2r/access",
+  "status": 401,
+  "body": {
+   "error": "unauthenticated"
+  }
+ },
+ "standings": {
+  "request": "GET /v1/projects/pd2r/standings",
+  "status": 200,
+  "body": {
+   "season": "alpha-1",
+   "frozen": false,
+   "status": "provisional",
+   "softcore": [
+    {
+     "rank": 1,
+     "character": "Hero",
+     "class": "Tester",
+     "level": 3,
+     "fallen": false,
+     "title": "genesis_founder",
+     "badge": null
+    }
+   ],
+   "hardcore": [
+    {
+     "rank": 1,
+     "character": "Brave",
+     "class": "Tester",
+     "level": 3,
+     "fallen": true,
+     "title": "genesis_founder",
+     "badge": null
+    }
+   ]
+  }
+ },
+ "challenges": {
+  "request": "GET /v1/projects/pd2r/challenges",
+  "status": 200,
+  "body": {
+   "season": "alpha-1",
+   "build": "pd2r-alpha-test",
+   "frozen": false,
+   "end": "2026-01-02T00:00:00Z",
+   "catalog": {
+    "revision": 1,
+    "sha256": "ec33d2d40ad4e0604bb7974765c327e9b8fefe720c65e357ea52ec0a51d478a7"
+   },
+   "completed": 1,
+   "objectives": [
+    {
+     "id": "reach-3",
+     "label": "Reach level 3",
+     "value": 3,
+     "target": 3,
+     "done": true
+    },
+    {
+     "id": "both-bosses",
+     "label": "Kill both test bosses",
+     "value": 1,
+     "target": 2,
+     "done": false
+    },
+    {
+     "id": "clears",
+     "label": "Clear the test arena 5 times",
+     "value": 0,
+     "target": 5,
+     "done": false
+    }
+   ],
+   "rewards": [
+    {
+     "id": "first",
+     "label": "One objective",
+     "objectives": 1,
+     "reward": null,
+     "unlocked": true
+    }
+   ],
+   "facts": {
+    "kill:901": 2,
+    "level": 3
+   }
+  }
+ },
+ "challenge-catalog": {
+  "request": "GET /v1/projects/pd2r/challenges/catalog",
+  "status": 200,
+  "text": "{\n \"milestones\": [\n  {\n   \"id\": \"first\",\n   \"label\": \"One objective\",\n   \"objectives\": 1,\n   \"reward\": null\n  }\n ],\n \"objectives\": [\n  {\n   \"goal\": {\n    \"facts\": [\n     \"level\"\n    ],\n    \"kind\": \"reach\",\n    \"merge\": {\n     \"level\": \"max\"\n    },\n    \"target\": 3\n   },\n   \"id\": \"reach-3\",\n   \"label\": \"Reach level 3\"\n  },\n  {\n   \"goal\": {\n    \"facts\": [\n     \"kill:901\",\n     \"kill:902@hell\"\n    ],\n    \"kind\": \"each\",\n    \"merge\": {\n     \"kill:901\": \"sum\",\n     \"kill:902@hell\": \"sum\"\n    },\n    \"target\": 2\n   },\n   \"id\": \"both-bosses\",\n   \"label\": \"Kill both test bosses\"\n  },\n  {\n   \"goal\": {\n    \"facts\": [\n     \"clear:testarena\"\n    ],\n    \"kind\": \"total\",\n    \"merge\": {\n     \"clear:testarena\": \"sum\"\n    },\n    \"target\": 5\n   },\n   \"id\": \"clears\",\n   \"label\": \"Clear the test arena 5 times\"\n  }\n ],\n \"revision\": 1,\n \"schema\": 1,\n \"season\": \"alpha-1\",\n \"title\": \"Invented\"\n}"
+ },
+ "access-unavailable": {
+  "request": "GET /v1/projects/pd2r/access",
+  "status": 503,
+  "retry_after": 15,
+  "body": {
+   "error": "unavailable"
+  }
+ },
+ "access-not-eligible": {
+  "request": "GET /v1/projects/pd2r/access",
+  "status": 200,
+  "body": {
+   "eligible": false
+  }
+ },
+ "challenges-not-eligible": {
+  "request": "GET /v1/projects/pd2r/challenges",
+  "status": 403,
+  "body": {
+   "error": "not_eligible"
+  }
+ },
+ "upload-ended": {
+  "request": "PUT /v1/projects/pd2r/seasons/alpha-1/softcore/snapshot",
+  "sent": {
+   "base_revision": 2,
+   "request_id": "sample-upload-late",
+   "content_digest": "64aa925c826521924c76a08a85319d730f979e5d130505b2c02c4040947e4136",
+   "files": {
+    "ModernSharedStashSoftCoreV2.d2i": "VapVqgIAAAAGAFJEAAAAAEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEpNAABVqlWqAgAAAAYAUkQAAAAASgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwO3qwG9wYXF1ZQ=="
+   }
+  },
+  "status": 409,
+  "body": {
+   "error": "season_ended"
+  }
+ },
+ "access-frozen": {
+  "request": "GET /v1/projects/pd2r/access",
+  "status": 200,
+  "body": {
+   "eligible": true,
+   "season": "alpha-1",
+   "build": "pd2r-alpha-test",
+   "tables": "0e686610ce391161e8f060b0c8e0c3a9dce734f99a350ff97594e3f088f5afe3",
+   "frozen": true,
+   "modes": [
+    "softcore",
+    "hardcore"
+   ],
+   "compatible_upload_builds": [
+    "pd2r-alpha-previous"
+   ],
+   "challenge_catalog_sha256": "ec33d2d40ad4e0604bb7974765c327e9b8fefe720c65e357ea52ec0a51d478a7"
+  }
+ },
+ "standings-frozen": {
+  "request": "GET /v1/projects/pd2r/standings",
+  "status": 200,
+  "body": {
+   "season": "alpha-1",
+   "frozen": true,
+   "status": "provisional",
+   "softcore": [],
+   "hardcore": []
+  }
+ },
+ "challenges-frozen": {
+  "request": "GET /v1/projects/pd2r/challenges",
+  "status": 200,
+  "body": {
+   "season": "alpha-1",
+   "build": "pd2r-alpha-test",
+   "frozen": true,
+   "end": "2026-01-02T00:00:00Z",
+   "catalog": {
+    "revision": 1,
+    "sha256": "ec33d2d40ad4e0604bb7974765c327e9b8fefe720c65e357ea52ec0a51d478a7"
+   },
+   "completed": 1,
+   "objectives": [
+    {
+     "id": "reach-3",
+     "label": "Reach level 3",
+     "value": 3,
+     "target": 3,
+     "done": true
+    },
+    {
+     "id": "both-bosses",
+     "label": "Kill both test bosses",
+     "value": 1,
+     "target": 2,
+     "done": false
+    },
+    {
+     "id": "clears",
+     "label": "Clear the test arena 5 times",
+     "value": 0,
+     "target": 5,
+     "done": false
+    }
+   ],
+   "rewards": [
+    {
+     "id": "first",
+     "label": "One objective",
+     "objectives": 1,
+     "reward": null,
+     "unlocked": true
+    }
+   ],
+   "facts": {
+    "kill:901": 2,
+    "level": 3
+   }
+  }
+ }
+}

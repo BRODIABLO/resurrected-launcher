@@ -1,5 +1,9 @@
 # Third-party components
 
+## StormLib (experimental packed MPQ builds)
+
+The Windows `packed-mpq` Cargo feature statically links [StormLib at 44ebfbfc109d](https://github.com/ladislav-zezula/StormLib/tree/44ebfbfc109d76e2a85bbd5d8b0c949df7e65c6f), the revision used in the PD2R MPQ trial. The source ZIP is verified by SHA-256 by CMake. Its [MIT notice](../src-tauri/native/StormLib-LICENSE.txt) accompanies the binary.
+
 ## 7-Zip console (bundled)
 
 The launcher extracts release archives only with this pinned 7-Zip build (#35, architecture resolution in #8). Rust refuses to run any other file: `SevenZip` in `src-tauri/src/install/extract.rs` checks the size and SHA-256 below when it is located and again before every invocation.
@@ -38,15 +42,15 @@ Not yet proven: compatibility with real PD2R release archives (slice 3 gate in #
 2. Unpack with that `7zr.exe`, then copy only `x64/7za.exe` and `License.txt` here.
 3. Update `SEVEN_ZIP_VERSION`, `SEVEN_ZIP_SIZE` and `SEVEN_ZIP_SHA256` in `extract.rs` and the tables above, then run `cargo test`.
 
-## Cinzel Regular (bundled font)
+## Inter (bundled font)
 
-The product page logo lockup sets its "Project" and "09" lines in Cinzel Regular (#262).
+The launcher's interface font, as on the website.
 
 | | |
 | --- | --- |
-| Product | Cinzel, weight 400, latin subset (`cinzel-regular.woff2`, 14,128 bytes) |
-| Authors | The Cinzel Project Authors (<https://github.com/NDISCOVER/Cinzel>) |
-| Source | npm package `@fontsource/cinzel` 5.3.0 (`files/cinzel-latin-400-normal.woff2`) |
-| License | SIL Open Font License 1.1, shipped unchanged as `src/product/fonts/OFL.txt` |
+| Product | Inter, variable, weights 400 to 900, latin subset (`inter-latin-variable.woff2`, 48,368 bytes) |
+| Authors | The Inter Project Authors (<https://github.com/rsms/inter>) |
+| Source | resurrected-web `site/assets/fonts/inter-latin-variable.woff2` at `0851d29`, unchanged |
+| License | SIL Open Font License 1.1, shipped unchanged as `src/ui/fonts/OFL-Inter.txt` |
 
-Files: `src/product/fonts/cinzel-regular.woff2` and `src/product/fonts/OFL.txt`. The CSP has no `font-src`, so `default-src 'self'` allows the bundled file.
+Characters outside the subset use the system font.

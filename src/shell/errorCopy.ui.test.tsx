@@ -5,7 +5,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiContext } from "../api/context";
 import { createFixtureApi, sceneByKey, type FixtureApi } from "../api/fixtures";
-import { resetSaveBreakingAcks } from "../product/saveAck";
 import { ToastProvider } from "../ui/Toast";
 import { Shell } from "./Shell";
 
@@ -30,7 +29,6 @@ const calls = (a: FixtureApi, name: string) => a.calls.filter((c) => c.name === 
 
 beforeEach(() => {
   localStorage.clear();
-  resetSaveBreakingAcks();
 });
 afterEach(() => {
   cleanup();
@@ -69,6 +67,31 @@ describe("error copy (#272)", () => {
     expect(screen.queryByText(/Debug/)).toBeNull();
   });
 
+  it("#361: alpha_loader_settings leads with D2RLoader UI steps for enable_console without suggesting Repair, Clean install, TOML edits, or leaking paths", async () => {
+    const { api, user } = mount("ready");
+    api.playProduct = () =>
+      Promise.reject({
+        code: "alpha_loader_settings",
+        message: 'enable_console: Alpha League refused: DebugEnabled("C:\\\\Games\\\\D2R")',
+      });
+    await user.click(await screen.findByRole("button", { name: "Play" }));
+    const toast = await screen.findByText(/Enable Developer Console is on/);
+    expect(toast.textContent).toMatch(/General → Modding Tools.*turn off Enable Developer Console/i);
+    expect(toast.textContent).not.toMatch(/toml|enable_console =|Repair|Clean install|aren't the ones|C:\\/i);
+  });
+
+  it("#361: unknown alpha_loader_settings reason uses safe fallback without leaking Rust diagnostics", async () => {
+    const { api, user } = mount("ready");
+    api.playProduct = () =>
+      Promise.reject({
+        code: "alpha_loader_settings",
+        message: 'constructor: Debug { path: "C:\\\\secret" }',
+      });
+    await user.click(await screen.findByRole("button", { name: "Play" }));
+    const toast = await screen.findByText(/Alpha League is blocked by a D2RLoader setting/);
+    expect(toast.textContent).not.toMatch(/Repair|Clean install|Debug|secret|constructor/i);
+  });
+
   it("a tray toast shows human sizes for insufficient_space", async () => {
     const { api } = mount("update");
     await screen.findByRole("tablist");
@@ -102,8 +125,8 @@ describe("install inspection (#272)", () => {
     await screen.findByRole("button", { name: "Install" });
     await waitFor(() => expect(calls(api, "inspectOperation")).toHaveLength(1));
     await act(async () => {
-      await api.detectGameLocations();
-      await api.selectGameLocation(1);
+      await api.detectGameLocations("pd2rx");
+      await api.selectGameLocation("pd2rx", 1);
     });
     await waitFor(() => expect(calls(api, "inspectOperation").length).toBeGreaterThan(1));
   });
@@ -117,7 +140,7 @@ describe("install inspection, recommended release (#272)", () => {
     const read = api.getProductState.bind(api);
     api.getProductState = async (id) => {
       const s = await read(id);
-      return { ...s, recommended: { release_id: "pd2r-0.4.3-alpha", display_version: "0.4.3", save_breaking: false } };
+      return { ...s, recommended: { release_id: "pd2r-0.4.3-alpha", display_version: "0.4.3" } };
     };
     act(() => api.emitOutcome({ status: "cancelled", product_id: "pd2rx", kind: "install" }));
     await waitFor(() => expect(calls(api, "inspectOperation").length).toBeGreaterThan(1));
@@ -129,7 +152,8 @@ describe("Settings (#272)", () => {
     const { user } = mount("ready", (a) => {
       a.scene.state.running = "update";
     });
-    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Account" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Settings/ }));
     const change = await screen.findByRole("button", { name: "Change…" });
     expect((change as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Wait for the update to finish")).toBeTruthy();

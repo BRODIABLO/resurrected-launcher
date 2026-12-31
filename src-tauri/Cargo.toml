@@ -6,6 +6,10 @@ edition = "2021"
 rust-version = "1.90"
 publish = false
 
+[features]
+default = ["packed-mpq"]
+packed-mpq = []
+
 [lib]
 # `_lib` suffix avoids a Windows name clash between the lib and bin build artifacts.
 name = "resurrected_launcher_lib"
@@ -14,6 +18,9 @@ name = "resurrected_launcher_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Project account (#327): PKCE challenge encoding and verifier randomness.
+base64 = "0.22"
+getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -23,6 +30,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2.5.5"
 # Signed launcher self-updates (#88, ADR 0003). No zip: the NSIS installer is served as is.
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
+# Parses the loader configuration the Alpha profile checks (#326).
+toml = "1.2"
 # HTTPS archive download (#35); ring keeps the Windows build free of cmake/nasm.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
@@ -32,9 +41,11 @@ tauri-winrt-notification = "0.8.1"
 # WebView2 settings Tauri does not expose (#185); the versions wry already uses.
 webview2-com = "0.39"
 windows-core = "0.62"
+# DPAPI for the Project account session at rest (#327); the account companion pipe
+# (#400); the device key of account grants (#432).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
-base64 = "0.22"
 # Ephemeral updater signing keys, generated in a temp dir by the self-update tests.
 minisign = "0.10.0"
 # Local TLS fixture server for download tests.

@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -256,8 +257,14 @@ struct RawInventory {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawInventory")]
 pub struct ExpectedInventory {
-    files: Vec<ExpectedFile>,
+    /// Shared: a release has ~30k files and its manifest is cloned on every state read.
+    #[serde(serialize_with = "shared_files")]
+    files: Arc<Vec<ExpectedFile>>,
     empty_dirs: Vec<RelativePath>,
+}
+
+fn shared_files<S: Serializer>(files: &Arc<Vec<ExpectedFile>>, s: S) -> Result<S::Ok, S::Error> {
+    files.as_ref().serialize(s)
 }
 
 impl ExpectedInventory {
@@ -284,7 +291,10 @@ impl ExpectedInventory {
                 }
             }
         }
-        Ok(Self { files, empty_dirs })
+        Ok(Self {
+            files: Arc::new(files),
+            empty_dirs,
+        })
     }
 
     pub fn files(&self) -> &[ExpectedFile] {
@@ -518,7 +528,10 @@ mod tests {
         assert_eq!(inv.files()[0].path.as_str(), "data/global/excel/armor.txt");
         assert_eq!(inv.empty_dirs(), [path("data/local/lng")]);
         let back = serde_json::to_value(&inv).unwrap();
-        assert_eq!(back["empty_dirs"][0], "data/local/lng");
+        let wire: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, wire);
+        // A clone shares the file list instead of copying ~30k entries.
+        assert!(std::ptr::eq(inv.files(), inv.clone().files()));
     }
 
     #[test]

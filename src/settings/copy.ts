@@ -20,9 +20,9 @@ export const OPERATION_NAME: Record<OperationKind, string> = {
 export const GAME_RUNNING_REASON = "Quit the game to change this";
 export const STATE_FAILED_REASON = "Couldn't read the launcher's state. Reopen Settings to try again";
 
-/** What the recheck after a location change found, for the Game panel's notice. */
+/** What the recheck after a location change found, for the product panel's notice. */
 export function recheckText(state: ProductState, product: Product): string {
-  const version = state.installed ? `alpha ${state.installed.display_version}` : "";
+  const version = state.installed?.display_version ?? "";
   const r = state.readiness;
   switch (r.status) {
     case "ready":
@@ -45,28 +45,28 @@ export function recheckText(state: ProductState, product: Product): string {
 }
 
 /** The folder rows' names, used in toasts. */
-export function folderName(folder: Folder, product: Product | null): string {
+export function folderName(folder: Folder, { short }: Product): string {
   switch (folder) {
     case "saves":
-      return `${product?.short} saves folder`;
+      return `${short} saves folder`;
     case "settings":
-      return `${product?.short} settings and filters folder`;
+      return `${short} settings and filters folder`;
     case "product_plugins":
-      return `${product?.short} plugins folder`;
+      return `${short} plugins folder`;
     case "global_plugins":
       return "global plugins folder";
     case "clean_install_backup":
-      return `${product?.short} clean-install backup`;
+      return `${short} clean-install backup`;
   }
 }
 
 /** The red toast after openFolder fails. It never mentions administrator rights. */
-export function folderFailureText(error: LauncherError | null, name: string, product: Product | null): string {
+export function folderFailureText(error: LauncherError | null, name: string, { short }: Product): string {
   if (error?.code === "product_not_installed") {
-    return `Couldn't open the ${name}: ${product?.short ?? "the product"} isn't installed at this D2R location.`;
+    return `Couldn't open the ${name}: ${short} isn't installed at this D2R location.`;
   }
   if (error?.code === "access_denied") {
-    return `Couldn't open the ${name}: access was denied. Create the folder yourself in File Explorer, or check the D2R location in Settings → Game.`;
+    return `Couldn't open the ${name}: access was denied. Create the folder yourself in File Explorer, or check the D2R location in Settings → ${short}.`;
   }
-  return `Couldn't open the ${name}. Check the D2R location in Settings → Game, then try again.`;
+  return `Couldn't open the ${name}. Check the D2R location in Settings → ${short}, then try again.`;
 }

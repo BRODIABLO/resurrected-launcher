@@ -192,9 +192,6 @@ impl Desktop for Browser {
     fn pick_folder(&self) -> Option<PathBuf> {
         None
     }
-    fn open_loader_download_page(&self) -> std::io::Result<()> {
-        Ok(())
-    }
     fn open_link(&self, url: &str) -> std::io::Result<()> {
         self.0.lock().unwrap().push(url.to_owned());
         Ok(())
@@ -292,7 +289,10 @@ const MARKUP: &str =
 #[test]
 fn news_reaches_the_webview_as_text_and_links_open_only_by_index() {
     let rig = News::serving(&file(vec![
-        item(MARKUP, "https://github.com/synpoox/pd2-resurrected/wiki"),
+        item(
+            MARKUP,
+            "https://github.com/Project-Resurrected/pd2-resurrected/wiki",
+        ),
         item("Second", "https://discord.gg/mGpHT26Xak"),
     ]));
     let (state, raw) = rig.news();
@@ -356,7 +356,7 @@ fn news_reaches_the_webview_as_text_and_links_open_only_by_index() {
 #[test]
 fn a_non_https_or_off_allowlist_news_url_is_refused() {
     let bad = [
-        "http://github.com/synpoox/pd2-resurrected",
+        "http://github.com/Project-Resurrected/pd2-resurrected",
         "https://evil.example/x",
         "https://github.com.evil.example/x",
         "https://evil.example@github.com/x",
@@ -371,7 +371,10 @@ fn a_non_https_or_off_allowlist_news_url_is_refused() {
     ];
     for url in bad {
         let rig = News::serving(&file(vec![
-            item("Fine", "https://github.com/synpoox/pd2-resurrected"),
+            item(
+                "Fine",
+                "https://github.com/Project-Resurrected/pd2-resurrected",
+            ),
             item("Bad", url),
         ]));
         let (state, raw) = rig.news();

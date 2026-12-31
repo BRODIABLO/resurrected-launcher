@@ -6,60 +6,50 @@
   justify-content: center;
   gap: 10px;
   min-height: 44px;
-  padding: 0 22px;
-  font-size: 12px;
+  padding: 0 18px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
+  border: 1px solid;
+  border-color: transparent;
+  border-radius: var(--r-control);
   transition:
-    background var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    opacity var(--dur-base) var(--ease-standard),
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
     transform var(--dur-fast) var(--ease-out);
 }
 
 /* Press: a small dip, instantly under the pointer. */
 .btn:not([disabled], [aria-disabled="true"]):active {
-  transform: scale(0.97);
+  transform: scale(0.985);
 }
 
+/* The one red action in a view; everything beside it is quiet. */
 .btn.primary {
-  background: linear-gradient(135deg, var(--button), var(--button-coral));
-  box-shadow: 0 0 18px var(--glow);
+  background: var(--button);
   color: var(--white);
 }
 
 .btn.primary:not([disabled], [aria-disabled="true"]):hover {
-  background: linear-gradient(135deg, var(--button-hover), var(--button-hover-coral));
-  box-shadow: 0 0 24px var(--glow-hover);
-  transform: translateY(-2px);
-}
-
-.btn.primary:not([disabled], [aria-disabled="true"]):active {
-  transform: translateY(0) scale(0.97);
-}
-
-.btn.primary[disabled],
-.btn.primary[aria-disabled="true"],
-.btn.primary[aria-busy="true"] {
-  box-shadow: none;
+  background: var(--button-hover);
 }
 
 .btn.ghost {
-  border: 1px solid var(--muted);
+  background: var(--control);
+  border-color: var(--edge);
   color: var(--text);
 }
 
-.btn.ghost:not([disabled], [aria-disabled="true"]):hover {
-  background: var(--panel);
+.btn.ghost:not([disabled], [aria-disabled="true"]):hover,
+.btn.ghost[aria-expanded="true"] {
+  background: var(--fill);
+  border-color: var(--muted);
 }
 
 .btn.small {
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 14px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .btn.square {
@@ -96,6 +86,7 @@
   border: 2px solid;
   border-right-color: transparent;
   animation: spin 0.8s linear infinite;
+  border-radius: 50%;
 }
 
 @keyframes spin {
@@ -112,35 +103,38 @@
 }
 
 .link {
-  color: var(--text);
+  color: var(--link);
   text-decoration: underline;
   text-underline-offset: 3px;
-  transition: color var(--dur-fast) var(--ease-standard);
+  transition: color var(--dur-fast) var(--ease-out);
 }
 
 .link:not([aria-disabled="true"]):hover {
-  color: var(--detail);
+  color: var(--text);
 }
 
 .why {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
+  text-wrap: balance;
 }
 
 /* Notice */
 .notice {
   max-width: 560px;
   margin: 0 0 16px;
-  padding: 12px 16px;
+  padding: 14px 18px;
   background: var(--scrim);
-  border-left: 2px solid var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--hero-copy);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
 }
 
+/* An error is outlined in red as well as said in words. */
 .notice.error {
-  border-left-color: var(--accent);
+  border-color: var(--button);
 }
 
 .notice b,
@@ -170,24 +164,27 @@
   overflow-y: auto;
   display: grid;
   gap: 14px;
-  padding: 26px 28px;
+  padding: 28px;
   background: var(--panel);
-  border-top: 2px solid var(--muted);
   font-size: var(--text-body);
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--hero-copy);
   animation: pop var(--dur-base) var(--ease-out);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--pop-shadow);
+  scrollbar-color: var(--fill) transparent;
 }
 
 .dialog.risk {
-  border-top-color: var(--accent);
+  border-color: var(--button);
 }
 
 .dialog h2 {
   color: var(--text);
   font-size: var(--text-title);
-  font-weight: 900;
-  letter-spacing: -0.4px;
+  font-weight: 730;
+  letter-spacing: -0.036em;
   line-height: 1.2;
   text-wrap: balance;
 }
@@ -198,8 +195,8 @@
 }
 
 .dialog code {
-  font-size: 12px;
-  word-break: break-all;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .dialog-actions {
@@ -232,39 +229,56 @@
   bottom: 68px;
   min-width: 220px;
   display: grid;
-  padding: 6px 0;
-  background: var(--panel);
+  padding: 6px;
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-top: 2px solid var(--accent);
   transform-origin: bottom right;
-  animation: pop var(--dur-fast) var(--ease-out);
+  animation: pop var(--dur-base) var(--ease-out);
+  border-radius: var(--r-panel);
+  box-shadow: var(--pop-shadow);
+  gap: 2px;
+  --pop: 5px;
 }
 
-.menu [role="menuitem"] {
+.menu [role^="menuitem"] {
   width: 100%;
   text-align: left;
-  padding: 10px 16px;
-  font-size: 13px;
-  transition: background var(--dur-fast) var(--ease-standard);
+  padding: 10px 12px;
+  font-size: 14px;
+  transition: background var(--dur-fast) var(--ease-out);
+  font-weight: 600;
+  border-radius: var(--r-item);
 }
 
-.menu [role="menuitem"]:hover,
-.menu [role="menuitem"]:focus-visible {
-  background: var(--line);
+.menu [role^="menuitem"]:hover,
+.menu [role^="menuitem"]:focus-visible {
+  background: var(--hover);
 }
 
-.menu [role="menuitem"]:focus-visible {
-  outline-offset: -3px;
+.menu [role^="menuitem"]:focus-visible {
+  outline-offset: -2px;
 }
 
 .menu hr {
   border: 0;
   border-top: 1px solid var(--line);
-  margin: 6px 0;
+  margin: 4px 6px;
 }
 
 .menu .danger {
   color: var(--detail);
+}
+
+/* A checked choice (#328) shows a tick before its label. */
+.menu [role="menuitemradio"]::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+}
+
+.menu [role="menuitemradio"][aria-checked="true"]::before {
+  content: "✓";
+  color: var(--accent);
 }
 
 /* Unavailable items (issue 156) stay focusable and say why. */
@@ -276,8 +290,9 @@
 .menu [role="menuitem"] .why {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
+  font-weight: 450;
 }
 
 /* Toast */
@@ -292,36 +307,38 @@
 }
 
 .toast {
-  padding: 14px 18px;
+  padding: 16px 18px;
   background: var(--panel);
-  border-left: 2px solid var(--muted);
   font-size: 17px;
   line-height: 1.5;
   color: var(--hero-copy);
   animation: toast-in var(--dur-base) var(--ease-out);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--pop-shadow);
 }
 
 .toast.error {
-  border-left-color: var(--accent);
+  border-color: var(--button);
 }
 
 /* Closing (issue 156): fades and drops away, then leaves. Off under reduced motion. */
 .toast.leaving {
-  animation: toast-out var(--dur-base) var(--ease-in) forwards;
+  animation: toast-out var(--dur-fast) var(--ease-in) forwards;
   pointer-events: none;
 }
 
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateX(24px);
+    transform: translateY(8px);
   }
 }
 
 @keyframes toast-out {
   to {
     opacity: 0;
-    transform: translateX(24px);
+    transform: translateY(8px);
   }
 }
 
@@ -344,11 +361,12 @@
   position: relative;
   width: 40px;
   height: 22px;
-  background: var(--rail);
+  background: var(--control);
   border: 1px solid var(--muted);
   transition:
-    background var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard);
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+  border-radius: 999px;
 }
 
 .switch .knob {
@@ -359,8 +377,9 @@
   height: 16px;
   background: var(--muted);
   transition:
-    transform var(--dur-fast) var(--ease-standard),
-    background var(--dur-fast) var(--ease-standard);
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+  border-radius: 50%;
 }
 
 .switch[aria-checked="true"] {

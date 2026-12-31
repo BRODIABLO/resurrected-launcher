@@ -1,4 +1,4 @@
-/* Launcher self-update (spec: Launcher self-update, variant C). Square, no shadows. */
+/* Launcher self-update (spec: Launcher self-update, variant C). */
 
 .su-dot {
   width: 6px;
@@ -18,7 +18,7 @@
   justify-items: center;
   gap: 8px;
   background: var(--bg);
-  font-size: 13px;
+  font-size: 15px;
   color: var(--muted);
 }
 
@@ -27,13 +27,15 @@
 }
 
 .su-restarting b {
-  font-size: 18px;
+  font-size: 20px;
   color: var(--text);
+  font-weight: 730;
+  letter-spacing: -0.025em;
 }
 
 /* What's new after a self-update (#189): the Patch Notes styles, sized for a dialog. */
 .su-notes {
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
 }
 
@@ -43,7 +45,7 @@
 }
 
 .su-notes .notes-heading {
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .su-notes .notes-section + .notes-section {

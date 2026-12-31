@@ -173,7 +173,10 @@ fn the_installer_is_per_user_with_embedded_webview2_bootstrapper_and_bundled_7zi
         bundle["windows"]["webviewInstallMode"],
         json!({ "type": "embedBootstrapper" })
     );
-    assert_eq!(bundle["resources"], json!(["resources/7zip/*"]));
+    assert_eq!(
+        bundle["resources"],
+        json!(["resources/7zip/*", "native/StormLib-LICENSE.txt"])
+    );
     assert!(super::repo()
         .join("src-tauri/resources/7zip/7za.exe")
         .is_file());

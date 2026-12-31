@@ -104,7 +104,7 @@ describe("format", () => {
 
 describe("operationFailureText", () => {
   it("says Windows blocked the change, with no path, on access denied", () => {
-    const message = String.raw`moving \\?\C:\Games\D2R\mods\PD2Resurrected: Access is denied. (os error 5)`;
+    const message = String.raw`moving \\?\C:\Games\D2R\mods\pd2rXesurrected: Access is denied. (os error 5)`;
     const text = operationFailureText({ code: "access_denied", message }, "pd2rX");
     expect(text).toBe("Windows blocked a change to the pd2rX folder; close Explorer windows in it and try again.");
   });
@@ -367,7 +367,7 @@ describe("existingOf (issue 126)", () => {
   const insp = (o: Partial<Inspection>): Inspection => ({
     product_id: "pd2rx",
     kind: "install",
-    release: { release_id: "pd2r-0.2.0-alpha", display_version: "0.2.0-alpha", save_breaking: false },
+    release: { release_id: "pd2r-0.2.0-alpha", display_version: "0.2.0-alpha" },
     files_replaced_or_removed: 0,
     files_to_backup: 0,
     files_added: 0,
@@ -376,8 +376,6 @@ describe("existingOf (issue 126)", () => {
     backup_only: [],
     settings_reset: [],
     conflicts: [],
-    save_breaking_notice: null,
-    breaks_saves: false,
     space_needed: 0,
     download_bytes: 0,
     token: "t",
@@ -389,7 +387,7 @@ describe("existingOf (issue 126)", () => {
     expect(existingOf(insp({ files_kept: 1543 }))).toBe("adoptable");
     expect(existingOf(insp({ files_kept: 1542, files_added: 1 }))).toBe("incomplete");
     // The owner's clone: 0.1.0 files while 0.2.0 is offered.
-    const charstats = { type: "unknown_file" as const, path: "PD2Resurrected.mpq/data/global/excel/charstats.txt" };
+    const charstats = { type: "unknown_file" as const, path: "pd2rXesurrected.mpq/data/global/excel/charstats.txt" };
     expect(existingOf(insp({ files_kept: 476, files_added: 967, conflicts: [charstats] }))).toBe("different");
   });
 });

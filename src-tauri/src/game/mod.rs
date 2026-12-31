@@ -55,6 +55,20 @@ pub trait GameHost: Send + Sync {
     /// Starts `exe` with exactly `args` and working directory `cwd`: no shell, no
     /// elevation, not tied to the launcher's lifetime. Returns the new process ID.
     fn spawn(&self, exe: &Path, args: &[String], cwd: &Path) -> io::Result<u32>;
+
+    /// [`GameHost::spawn`] with `env` added to the game's environment (the Alpha
+    /// League run id, #329). Hosts that cannot pass it refuse, so an Alpha game
+    /// never starts without its departure signal.
+    fn spawn_env(
+        &self,
+        exe: &Path,
+        args: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+    ) -> io::Result<u32> {
+        let _ = (exe, args, cwd, env);
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// The real machine. Each method delegates to the submodule that owns its FFI.
@@ -75,6 +89,16 @@ impl GameHost for SystemGameHost {
     }
 
     fn spawn(&self, exe: &Path, args: &[String], cwd: &Path) -> io::Result<u32> {
-        launch::system_spawn(exe, args, cwd)
+        launch::system_spawn(exe, args, cwd, &[])
+    }
+
+    fn spawn_env(
+        &self,
+        exe: &Path,
+        args: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+    ) -> io::Result<u32> {
+        launch::system_spawn(exe, args, cwd, env)
     }
 }

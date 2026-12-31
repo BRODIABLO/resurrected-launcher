@@ -1,7 +1,7 @@
 import { useApi } from "../api/context";
 
-/** Seamless title bar: a drag region plus minimise and close floating top-right. There is no
- *  maximise: the window has a fixed maximum size, like the Riot Client (issue 135). */
+/** Seamless title bar: a drag region plus minimise and close floating top-right.
+ *  There is no maximise: the window has a fixed maximum size, like the Riot Client (issue 135). */
 export function TitleBar() {
   const api = useApi();
   return (

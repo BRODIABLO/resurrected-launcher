@@ -173,9 +173,6 @@ impl Desktop for NoDesktop {
     fn pick_folder(&self) -> Option<PathBuf> {
         None
     }
-    fn open_loader_download_page(&self) -> io::Result<()> {
-        Ok(())
-    }
     fn open_link(&self, _: &str) -> io::Result<()> {
         Ok(())
     }

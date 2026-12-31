@@ -1,6 +1,6 @@
 # Pack manifest fixtures (schema 4)
 
-These files are the shared reference for the content-addressed pack contract in [`docs/specs/release-packs.md`](../../../docs/specs/release-packs.md). The launcher's tests (#295) and the toolkit packager's tests ([synpoox/d2rAI-toolkit#352](https://github.com/synpoox/d2rAI-toolkit/issues/352)) both read them. Change them only here, in a launcher PR that also updates the spec.
+These files are the shared reference for the content-addressed pack contract in [`docs/specs/release-packs.md`](../../../docs/specs/release-packs.md). The launcher's tests (#295) and the toolkit packager's tests ([Project-Resurrected/d2rAI-toolkit#352](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/352)) both read them. Change them only here, in a launcher PR that also updates the spec.
 
 Product `synth` and everything in it are synthetic. The file hashes and every `content_id` are real (the file bytes are generated, not committed). Pack and complete archive `size`/`sha256` values are synthetic, because no 7z is committed.
 
@@ -32,7 +32,7 @@ It recomputes every identity vector and every valid fixture's pack identities an
 The toolkit keeps a copy, not a submodule. Copy this whole folder to `release/tests/fixtures/launcher-packs/` (or wherever its tests live; record the path in the toolkit PR). Next to the copy, write `SOURCE` with two lines: the launcher repository URL and the full commit SHA these files were copied from:
 
 ```text
-https://github.com/synpoox/resurrected-launcher
+https://github.com/Project-Resurrected/resurrected-launcher
 <40-hex commit on main>
 ```
 

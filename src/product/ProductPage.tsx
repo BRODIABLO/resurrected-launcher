@@ -14,14 +14,14 @@ import type {
   TrayRequest,
 } from "../api/types";
 import { isLauncherError } from "../api/types";
-import type { Product } from "../products";
+import { productById, type Product } from "../products";
 import { arrowKeys } from "../ui/focus";
 import type { SettingsTab } from "../settings";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
 import { BUSY_SAFETY_MS, BusyButton, usePending } from "../ui/pending";
 import { useToast } from "../ui/Toast";
-import { CleanInstallDialog, LocationDialog, SaveBreakingDialog, UninstallDialog, type SaveBreakingOp } from "./dialogs";
+import { CleanInstallDialog, LocationDialog, UninstallDialog } from "./dialogs";
 import { catalogProblemText, formatBytes, formatCount, operationFailureText, formatTimeLeft, releaseLabel, startedAgo } from "./format";
 import { Ghosted } from "../ui/motion";
 import { HeroArt, HeroCopy } from "./Hero";
@@ -29,9 +29,11 @@ import { existingOf, hasNotice, journeyOf, type Journey } from "./journey";
 import { NewsFeed } from "./NewsFeed";
 import { PatchNotes } from "./PatchNotes";
 import { Progress } from "./Progress";
-import { rememberSaveBreakingAck, saveBreakingAcked } from "./saveAck";
 import { progressStats } from "./stats";
 import { PLAY_CHECK_MS, refreshCatalogWithin, type ProductData } from "./store";
+import LEAGUE from "../league.json";
+import { useAccount } from "../account/account";
+import { alphaLine, alphaProgressView, keepsLocal, keptText, LeaguePanel, MODE_NAME, useAlphaLeague, useAlphaPlay, useCountdown, visibleLeague, type PlayMode } from "./AlphaPlay";
 
 export type Tab = "overview" | "notes";
 
@@ -68,12 +70,10 @@ function updateSize(api: LauncherApi, productId: string, key: string): Promise<n
   return size;
 }
 
-/** A tray request for this product: the save-breaking dialog, or the Overview with its notice. */
+/** A tray request for this product: the Overview with its notice. */
 export interface TrayFocus {
   product_id: string;
   action: Exclude<TrayRequest["action"], "quit_while_busy">;
-  /** For save_breaking: the operation to run (Install or Update); Update when absent. */
-  kind?: TrayRequest["kind"];
   /** Increments per request, so the same request twice acts twice. */
   seq: number;
 }
@@ -83,7 +83,6 @@ export const seenKey = (productId: string) => `launcher.patchNotesSeen.${product
 
 type DialogState =
   | { kind: "locate" }
-  | { kind: "save-breaking"; op: SaveBreakingOp; inspection: Inspection }
   // Issue 138: consent dialogs open on the click, with a null inspection until it answers.
   // `started`: Uninstall was accepted and its outcome hasn't arrived, so the confirm stays busy.
   | { kind: "uninstall"; inspection: Inspection | null; report: OutcomeReport | null; started?: boolean }
@@ -106,7 +105,7 @@ export interface ProductPageProps {
 }
 
 export function ProductPage(props: ProductPageProps) {
-  return props.product.hasRelease ? <ReleasedProduct {...props} /> : <ComingSoon product={props.product} />;
+  return props.data?.state?.coming_soon ? <ComingSoon product={props.product} /> : <ReleasedProduct {...props} />;
 }
 
 /** Shows the latest request's reply only: Rust resolves `openNewsLink` indexes against the
@@ -149,32 +148,24 @@ function useNews(productId: string, short: string) {
   };
 }
 
-/** 09 today: ribbon, description and one outlined link; no tabs. "About <product>"
- *  opens the product's public page when it has one; otherwise "Follow for updates on Discord"
- *  opens the project Discord (issue 135). */
+/** A product the catalog has no release of yet: ribbon, description and one outlined link to the
+ *  project Discord (issue 135); no tabs. */
 function ComingSoon({ product }: { product: Product }) {
   const api = useApi();
   const toast = useToast();
   const fail = (e: unknown) => toast.show({ tone: "error", text: operationFailureText(e, product.short) });
-  const about = () => void api.openProductPage(product.id).catch(fail);
   const follow = () => void api.openCommunityPage().catch(fail);
   const feed = useNews(product.id, product.short);
   return (
     <div className="page overview">
       <HeroArt product={product} />
-      <HeroCopy product={product} />
+      <HeroCopy product={product} soon />
       <div className="bottom">
         <div className="action-col">
           <div className="act">
-            {product.aboutPage ? (
-              <button type="button" className="btn ghost" onClick={about}>
-                About {product.short}
-              </button>
-            ) : (
-              <button type="button" className="btn ghost" onClick={follow}>
-                Follow for updates on Discord <span aria-hidden="true">↗</span>
-              </button>
-            )}
+            <button type="button" className="btn ghost" onClick={follow}>
+              Follow for updates on Discord <span aria-hidden="true">↗</span>
+            </button>
           </div>
         </div>
         <NewsFeed news={feed.news} onOpen={feed.open} onRetry={feed.retry} retrying={feed.retrying} failedAt={feed.failedAt} />
@@ -251,7 +242,7 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
   const uninstallAttempt = useRef(0);
   const opened = useRef(false);
   const focused = useRef(0);
-  const ids = { overview: useId(), notes: useId(), notice: useId(), line: useId(), why: useId() };
+  const ids = { overview: useId(), notes: useId(), notice: useId(), line: useId(), why: useId(), alpha: useId() };
 
   const samples = data?.samples ?? [];
   const shownBackups = data?.backups;
@@ -264,6 +255,32 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
   const stats = progressStats(samples);
 
   const fail = useCallback((e: unknown) => toast.show({ tone: "error", text: operationFailureText(e, product.short) }), [toast, product.short]);
+
+  // #328: PD2R's Play offers Standard (the default, account-free) or Alpha League in a build with a
+  // League season; without one, signed in or not, there is no League here (#437). The mode is local state.
+  const account = useAccount();
+  const [mode, setMode] = useState<PlayMode>("standard");
+  const [nativeLeague, refreshLeague] = useAlphaLeague(product.id === LEAGUE.project);
+  const alphaOffered = nativeLeague?.state === "available";
+  const alpha = useAlphaPlay(refresh, fail, account.refresh, refreshLeague);
+  useEffect(() => {
+    if (alpha.setup.outcome?.kind === "updated" || alpha.setup.outcome?.kind === "update_error") {
+      void refreshLeague();
+    }
+  }, [alpha.setup.outcome, refreshLeague]);
+  const alphaBusy = alphaOffered && alpha.setup.active;
+  const alphaMode =
+    alphaOffered &&
+    (mode === "alpha" || alpha.setup.active || alpha.setup.outcome !== null) &&
+    (journey === "ready" || journey === "offline" || journey === "update");
+  const signedIn = account.status?.state === "signed_in";
+  const accountId = account.status?.state === "signed_in" ? account.status.account_id : null;
+  const league = visibleLeague(nativeLeague, accountId);
+  const alphaNeedsUpdate = alphaMode && (journey === "update" || (league?.state === "available" && league.update_available === true));
+  // A sign-in prompt is stale once the player has signed in.
+  const alphaBlock = alpha.block?.kind === "sign_in" && signedIn ? null : alpha.block;
+  const retryIn = useCountdown(alphaBlock?.kind === "outage" ? alphaBlock.secs : 0, alphaBlock);
+  const alphaClosed = retryIn > 0;
 
   const loadNotes = useCallback(() => {
     api.getReleaseNotes(product.id).then(setReleases, () => setReleases([]));
@@ -384,19 +401,9 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
       }
       // Edited files or settings make the release refuse to go over them: only Clean install, with consent, can.
       if ((kind === "update" || kind === "install") && inspection.conflicts.length > 0) return openConsent("clean_install", true);
-      if ((kind === "update" || kind === "install") && inspection.breaks_saves) {
-        // Acknowledged once per installed release and target (issues 213, 215): a retry after a
-        // cancel or failure doesn't ask again.
-        if (saveBreakingAcked(product.id, installedId, inspection.release.release_id)) {
-          await start(kind, inspection, { acknowledge_save_breaking: true });
-          return;
-        }
-        setDialog({ kind: "save-breaking", op: kind, inspection });
-        return;
-      }
       await start(kind, inspection);
     },
-    [api, product.id, installedId, start, fail, openConsent],
+    [api, product.id, start, fail, openConsent],
   );
   /** `operate` in the pending slot: for the menu, tray and fixture paths, which have no busy button. */
   const runAction = useCallback((kind: OperationKind) => pending.run(kind, () => operate(kind)), [pending, operate]);
@@ -442,7 +449,6 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
     if (opened.current || !open) return;
     opened.current = true;
     const kinds: Partial<Record<SceneOpen, OperationKind>> = {
-      "save-breaking": "update",
       uninstall: "uninstall",
       repair: "repair",
       "clean-install": "clean_install",
@@ -452,18 +458,14 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
     if (kind) void Promise.resolve(kind).then(runAction);
   }, [open, runAction]);
 
-  // Tray requests: the save-breaking dialog (through the Install or Update path), or the Overview's notice.
+  // Tray requests: the Overview's notice.
   useEffect(() => {
     if (!trayFocus || focused.current === trayFocus.seq) return;
     focused.current = trayFocus.seq;
-    const action = trayFocus.action;
-    const kind = trayFocus.kind ?? "update";
-    void Promise.resolve().then(() => {
-      setTab("overview");
-      if (action === "save_breaking") return runAction(kind);
-    });
-  }, [trayFocus, runAction]);
+    void Promise.resolve().then(() => setTab("overview"));
+  }, [trayFocus]);
 
+  const neededBy = (state.loader_guidance?.needed_by ?? []).map((id) => productById(id)?.short ?? id).join(" and ") || null;
   const label = (releaseId: string, version: string) => releaseLabel(releaseId, version, releases ?? []);
   const installed = state.installed;
   const recommended = state.recommended;
@@ -471,7 +473,12 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
 
   // While the game runs the menu stays, and what needs it closed says why (issue 156).
   const recovering = state.readiness.status === "recovery_required";
-  const quitFirst = journey === "running" ? `Quit ${product.short} first` : recovering ? "Choose Check again first" : undefined;
+  // Another product's game in the same D2R folder (the launcher started it, so it knows which).
+  const otherId = state.running_product && state.running_product !== product.id ? state.running_product : null;
+  // A game started outside the launcher, in a folder this product isn't installed in, isn't this product either.
+  const notMine = Boolean(otherId) || (!state.running_product && !installed);
+  const playing = (otherId && productById(otherId)?.short) || (notMine ? "the game" : product.short);
+  const quitFirst = journey === "running" ? `Quit ${playing} first` : recovering ? "Choose Check again first" : undefined;
   const manageItems: MenuItem[] = [
     { label: "Repair", disabledReason: quitFirst, onSelect: () => void runAction("repair") },
     { label: "Clean install…", disabledReason: quitFirst, onSelect: () => void runAction("clean_install") },
@@ -489,7 +496,7 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
     },
   ];
   const manage = (
-    <Menu label={`Manage ${product.short}`} items={manageItems} defaultOpen={open === "manage"} blocked={pending.key !== null} />
+    <Menu label={`Manage ${product.short}`} items={manageItems} defaultOpen={open === "manage"} blocked={pending.key !== null || alphaBusy} />
   );
   const line = (dot: string, text: ReactNode) => (
     <span id={ids.line} className="ready-line">
@@ -569,9 +576,19 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
           </>
         );
       case "loader-missing":
+        // Another product needs the loader that is there: this one needs its own D2R folder instead.
+        if (neededBy) {
+          return (
+            <>
+              {primary("Choose another D2R folder…", () => setDialog({ kind: "locate" }))}
+              {!compact && busy("ghost", `Get D2RLoader ${state.loader_guidance!.allowed.join(", ")}`, "loader", () => api.openLoaderDownloadPage(product.id).catch(fail))}
+              {!compact && installed && manage}
+            </>
+          );
+        }
         return (
           <>
-            {busy("primary", "Get D2RLoader", "loader", () => api.openLoaderDownloadPage().catch(fail))}
+            {busy("primary", "Get D2RLoader", "loader", () => api.openLoaderDownloadPage(product.id).catch(fail))}
             {!compact && busy("ghost", "Check again", "check", checkAgain)}
             {!compact && installed && manage}
           </>
@@ -622,7 +639,9 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
         // Unpacking and checking happen before anything in the game folder changes (#307).
         const unchanged = "Your game folder hasn't changed yet";
         const [label, detail] =
-          step === "extracting"
+          step === "packing"
+            ? ["Packing game files", fileCount("Packed") ?? unchanged]
+            : step === "extracting"
             ? [`Unpacking ${offered ?? product.short}`, unchanged]
             : step === "verifying"
               ? [`Checking ${offered ?? product.short}`, fileCount("Checked") ?? unchanged]
@@ -664,7 +683,7 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
         if (finishing) return finishingBar(compact);
         const parts: string[] = [];
         const counted =
-          step === "verifying" ? fileCount("Checked") : step === "activating" ? fileCount("Moved") : step === "extracting" ? "Unpacking files" : null;
+          step === "packing" ? fileCount("Packed") : step === "verifying" ? fileCount("Checked") : step === "activating" ? fileCount("Moved") : step === "extracting" ? "Unpacking files" : null;
         if (counted) parts.push(counted);
         if (opInspection) parts.push(`${formatCount(opInspection.files_replaced_or_removed)} to restore`);
         if (opInspection && opInspection.download_bytes > 0) parts.push(`${formatBytes(opInspection.download_bytes)} to download`);
@@ -675,40 +694,171 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
       }
       case "ready":
       case "offline": {
+        if (alphaBusy) {
+          const view = alphaProgressView(alpha.setup.samples, alpha.setup.action, alpha.setup.sawReusing);
+          return <Progress compact={compact} hideCancel label={view.label} percent={view.percent} detail={view.detail} cancelLabel="In progress" />;
+        }
         const ver = installed ? label(installed.release_id, installed.display_version) : "";
         const latest = installed && recommended?.release_id === installed.release_id;
+        const readyLine =
+          journey === "offline"
+            ? line(
+                "idle",
+                problem
+                  ? `${ver}${installed?.verified ? " verified" : ""} · ${problem}`
+                  : `Offline · ${ver}${installed?.verified ? " verified" : ""} · can't check for updates`,
+              )
+            : line("ok", `Ready · ${ver}${latest ? " (latest)" : ""}`);
+        const aLine = alphaLine(league, signedIn);
+        const modeSelect = (
+          <Menu
+            label={`Play mode: ${MODE_NAME[alphaMode ? "alpha" : "standard"]}`}
+            wide
+            glyph={
+              <>
+                <span className="mode-name">{MODE_NAME[alphaMode ? "alpha" : "standard"]}</span>
+                <span className="mode-chevron">▾</span>
+              </>
+            }
+            className="mode-select"
+            menuClassName="mode-menu"
+            blocked={pending.key !== null || alphaBusy}
+            items={(["standard", "alpha"] as const).map((m) => ({
+              label: MODE_NAME[m],
+              checked: (alphaMode ? "alpha" : "standard") === m,
+              onSelect: () => {
+                setMode(m);
+                alpha.clear();
+              },
+            }))}
+          />
+        );
         return (
           <>
-            {busy("primary", "Play", "play", play)}
+            {alphaOffered ? (
+              <span className="play-stack">
+                {modeSelect}
+                {alphaNeedsUpdate ? (
+                  <BusyButton
+                    className="primary"
+                    busy={pending.key === "update"}
+                    blocked={pending.key !== null || alphaBusy || alphaClosed}
+                    aria-describedby={alphaClosed && !compact ? ids.alpha : undefined}
+                    onClick={() => void pending.run("update", () => alpha.update(false))}
+                  >
+                    Update
+                  </BusyButton>
+                ) : (
+                  <BusyButton
+                    className="primary"
+                    busy={pending.key === "play"}
+                    blocked={pending.key !== null || alphaBusy || (alphaMode && alphaClosed)}
+                    aria-describedby={alphaMode && alphaClosed && !compact ? ids.alpha : undefined}
+                    onClick={() => void pending.run("play", alphaMode ? alpha.play : play)}
+                  >
+                    Play
+                  </BusyButton>
+                )}
+              </span>
+            ) : (
+              busy("primary", "Play", "play", play)
+            )}
             {!compact && manage}
             {!compact &&
-              (journey === "offline"
-                ? line(
-                    "idle",
-                    problem
-                      ? `${ver}${installed?.verified ? " verified" : ""} · ${problem}`
-                      : `Offline · ${ver}${installed?.verified ? " verified" : ""} · can't check for updates`,
-                  )
-                : line("ok", `Ready · ${ver}${latest ? " (latest)" : ""}`))}
+              (alphaMode
+                ? alphaNeedsUpdate
+                  ? line("new", "Alpha League · update available (Standard is already up to date)")
+                  : aLine
+                    ? line(aLine.dot, aLine.text)
+                    : readyLine
+                : readyLine)}
+            {!compact && alphaMode && !alphaClosed && !alphaBlock && !alpha.setup.outcome && (
+              // #347, #384: D2RLoader's Allow approves this extension set only; Always allow would skip Alpha's file checks.
+              <p className="alpha-hint">
+                If prompted, choose <b>Allow</b>, not <b>Always allow this mod</b>.
+              </p>
+            )}
           </>
         );
       }
-      case "update":
+      case "update": {
+        if (alphaBusy) {
+          const view = alphaProgressView(alpha.setup.samples, alpha.setup.action, alpha.setup.sawReusing);
+          return <Progress compact={compact} hideCancel label={view.label} percent={view.percent} detail={view.detail} cancelLabel="In progress" />;
+        }
+        const updateLine =
+          recommended?.release_id === installed?.release_id
+            ? "Pack installed game files locally"
+            : updateDownload
+              ? `${offered} available · ${formatBytes(updateDownload)} to download`
+              : `${offered} available`;
+        const alphaUpdateLine =
+          offered && recommended?.release_id !== installed?.release_id
+            ? `Alpha League · ${offered} available${updateDownload ? ` · ${formatBytes(updateDownload)} to download` : ""}`
+            : "Alpha League · update available";
+        const updateModeSelect = alphaOffered ? (
+          <Menu
+            label={`Play mode: ${MODE_NAME[alphaMode ? "alpha" : "standard"]}`}
+            wide
+            glyph={
+              <>
+                <span className="mode-name">{MODE_NAME[alphaMode ? "alpha" : "standard"]}</span>
+                <span className="mode-chevron">▾</span>
+              </>
+            }
+            className="mode-select"
+            menuClassName="mode-menu"
+            blocked={pending.key !== null || alphaBusy}
+            items={(["standard", "alpha"] as const).map((m) => ({
+              label: MODE_NAME[m],
+              checked: (alphaMode ? "alpha" : "standard") === m,
+              onSelect: () => {
+                setMode(m);
+                alpha.clear();
+              },
+            }))}
+          />
+        ) : null;
         return (
           <>
-            {busy("primary", "Update", "update", () => operate("update"))}
-            {!compact && installed && !["build_unsupported", "loader_unsupported", "loader_modified"].includes(state.readiness.status) && busy("ghost", `Play ${installed.display_version}`, "play", play)}
+            {alphaOffered ? (
+              <span className="play-stack">
+                {updateModeSelect}
+                {alphaMode ? (
+                  <BusyButton
+                    className="primary"
+                    busy={pending.key === "update"}
+                    blocked={pending.key !== null || alphaBusy || alphaClosed}
+                    aria-describedby={alphaClosed && !compact ? ids.alpha : undefined}
+                    onClick={() => void pending.run("update", () => alpha.update(true))}
+                  >
+                    Update
+                  </BusyButton>
+                ) : (
+                  busy("primary", "Update", "update", () => operate("update"))
+                )}
+              </span>
+            ) : (
+              busy("primary", "Update", "update", () => operate("update"))
+            )}
+            {!compact &&
+              !alphaMode &&
+              installed &&
+              !["build_unsupported", "loader_unsupported", "loader_modified"].includes(state.readiness.status) &&
+              busy("ghost", `Play ${installed.display_version}`, "play", play)}
             {!compact && manage}
             {!compact &&
-              offered &&
-              line(
-                "new",
-                updateDownload
-                  ? `${offered} available · ${formatBytes(updateDownload)} to download`
-                  : `${offered} available`,
-              )}
+              (alphaMode
+                ? line("new", alphaUpdateLine)
+                : offered && line("new", updateLine))}
+            {!compact && alphaMode && !alphaClosed && !alphaBlock && !alpha.setup.outcome && (
+              <p className="alpha-hint">
+                If prompted, choose <b>Allow</b>, not <b>Always allow this mod</b>.
+              </p>
+            )}
           </>
         );
+      }
       case "blocked":
         return (
           <>
@@ -727,8 +877,8 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
         return (
           <>
             <button type="button" className="btn primary playing" disabled aria-describedby={compact ? undefined : ids.line}>
-              <span className="pulse" aria-hidden="true" />
-              Playing
+              {!notMine && <span className="pulse" aria-hidden="true" />}
+              {!notMine ? "Playing" : installed ? "Play" : "Install"}
             </button>
             {!compact && manage}
             {!compact &&
@@ -737,7 +887,11 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
                 "none",
                 // since 0: the process listing failed, so the start time is unknown (app/game.rs).
                 state.readiness.since > 0 ? (
-                  `Started ${startedAgo(state.readiness.since)} · Repair and updates wait until you quit`
+                  notMine ? (
+                    `${otherId ? playing : "Diablo II: Resurrected"} is running from the same D2R folder · Quit it to ${installed ? "play" : "install"} ${product.short}`
+                  ) : (
+                    `Started ${startedAgo(state.readiness.since)} · Repair and updates wait until you quit`
+                  )
                 ) : (
                   <>
                     Can't tell whether D2R is running ·{" "}
@@ -777,6 +931,100 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
     }
   };
 
+  /** Why Alpha League can't start, and what happens to progress (#328). Standard is never mentioned as a fallback. */
+  const alphaNotice = (): ReactNode => {
+    // Only pending progress is sure to upload: what the league refused may never be sent again (#425).
+    const pendingSync = league?.state === "available" && league.sync.state === "pending";
+    const kept = keepsLocal(league) ? ` Your Alpha progress on this PC is kept${pendingSync ? " and uploads once you can play again" : ""}.` : "";
+    const body = (() => {
+      switch (alphaBlock?.kind) {
+        case "sign_in":
+          return (
+            <>
+              <b>Alpha League needs a Project account.</b>{" "}
+              <button type="button" className="link" onClick={() => void account.signIn()}>
+                Sign in
+              </button>{" "}
+              with Discord, then choose {alphaNeedsUpdate ? "Update" : "Play"}.
+              {alpha.setup.outcome?.kind === "ready" && ` ${alpha.setup.outcome.detail}`}
+            </>
+          );
+        case "not_eligible":
+          return (
+            <>
+              <b>This account doesn't have Alpha League access.</b> Alpha League is invite only.{kept}
+            </>
+          );
+        case "outage":
+          return (
+            <>
+              <b>The Project account service can't be reached.</b>{" "}
+              {retryIn > 0 ? `Try again in ${retryIn} s.` : `Choose ${alphaNeedsUpdate ? "Update" : "Play"} to try again.`}
+              {kept}
+            </>
+          );
+        case "season_closed":
+          return (
+            <>
+              <b>The Alpha League season has ended or is frozen.</b> You can't play Alpha League right now.
+              {keepsLocal(league) && " Your Alpha progress on this PC is kept."}
+            </>
+          );
+        default:
+          if (alpha.setup.outcome?.kind === "ready") {
+            return (
+              <>
+                <b>Alpha League is ready.</b> {alpha.setup.outcome.detail} Choose Play to launch Alpha League.
+              </>
+            );
+          }
+          if (alpha.setup.outcome?.kind === "updated") {
+            const { standardUpdated, version } = alpha.setup.outcome;
+            return (
+              <>
+                <b>{standardUpdated ? `PD2R and Alpha League are updated to ${version}.` : `Alpha League is updated to ${version}.`}</b>{" "}
+                {standardUpdated ? "" : "Standard was already up to date. "}Choose Play to launch Alpha League.
+              </>
+            );
+          }
+          if (alpha.setup.outcome?.kind === "update_error") {
+            return (
+              <>
+                <b>Update couldn't finish.</b> {alpha.setup.outcome.text}
+              </>
+            );
+          }
+          if (alpha.setup.outcome?.kind === "error") {
+            return (
+              <>
+                <b>Alpha League setup couldn't finish.</b> {alpha.setup.outcome.text}
+              </>
+            );
+          }
+          if (league?.state === "available" && league.sync.state === "kept_local")
+            return <>{keptText(league.sync.reason)}</>;
+          return null;
+      }
+    })();
+    return (
+      body && (
+        <div id={ids.alpha}>
+          <Notice
+            tone={
+              (alphaBlock && alphaBlock.kind !== "sign_in") ||
+              alpha.setup.outcome?.kind === "error" ||
+              alpha.setup.outcome?.kind === "update_error"
+                ? "error"
+                : "info"
+            }
+          >
+            {body}
+          </Notice>
+        </div>
+      )
+    );
+  };
+
   const startupNotice = (): ReactNode => {
     const code = state.startup_failed?.exit_code;
     return (
@@ -801,14 +1049,29 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
         const g = state.loader_guidance;
         const found = g?.found ?? (r.status === "loader_unsupported" ? r.found : null);
         const allowed = g?.allowed ?? (r.status === "loader_unsupported" ? r.allowed : []);
+        // Versions before 1.4 are only on Nexus Mods, where the newest file is one this release refuses.
+        const oldFiles = g?.download_page.includes("nexusmods.com/") ?? false;
+        const page = oldFiles ? "Nexus Mods (listed under Old files, free account needed)" : "the official download page";
         if (r.status === "loader_modified") {
           return (
             <Notice>
               <b>
                 {r.file} doesn't match the official D2RLoader {r.version} download
               </b>
-              , so it may be damaged or changed. Reinstall D2RLoader from the official download page, then choose Check
+              , so it may be damaged or changed. Reinstall D2RLoader {r.version} from {page}, then choose Check
               again. The launcher never downloads or runs the installer.
+            </Notice>
+          );
+        }
+        if (neededBy) {
+          return (
+            <Notice>
+              <b>
+                {product.short} needs D2RLoader {allowed.join(", ")}, but {neededBy} needs the {found} in this D2R folder
+              </b>
+              . Keep this folder for {neededBy}. Make a second copy of your Diablo II: Resurrected folder, install
+              D2RLoader {allowed.join(", ")} in the copy{oldFiles && " (on Nexus Mods it's under Old files)"}, then choose
+              the copy here. {neededBy} isn't changed.
             </Notice>
           );
         }
@@ -824,8 +1087,8 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
               </>
             )}{" "}
             {allowed.length > 0 && <>This release allows {allowed.join(", ")}. </>}
-            Get it from the official download page, install it, then choose Check again. The launcher never downloads or
-            runs the installer.
+            Get {oldFiles ? "that version" : "it"} from {page}, install it, then choose Check again. The launcher never
+            downloads or runs the installer.
           </Notice>
         );
       }
@@ -852,7 +1115,7 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
                   <li>Quit Diablo II: Resurrected if it's open.</li>
                   <li>
                     {r.status === "build_unsupported"
-                      ? "Check for a launcher or pd2rX update, or restore the supported D2R build."
+                      ? `Check for a launcher or ${product.short} update, or restore the supported D2R build.`
                       : `Choose Check again. If it keeps failing, close any File Explorer windows open in the ${product.short} folder, or use Export diagnostics.`}
                   </li>
                   <li>Choose Check again.</li>
@@ -929,7 +1192,7 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
         <Ghosted key="overview" className={`tabpanel${switched ? " enter-overview" : ""}`} role="tabpanel" id={ids.overview} aria-labelledby={`${ids.overview}-tab`}>
           <HeroArt product={product} />
           <HeroCopy product={product} />
-          <div className="bottom">
+          <div className={alphaOffered ? "bottom alpha" : "bottom"}>
             <div className="action-col">
               {backups.length > 0 && (
                 <Notice>
@@ -947,9 +1210,18 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
                 </Notice>
               )}
               {notice()}
+              {alphaMode && alphaNotice()}
               <div className={`act${journey === "startup-failed" ? " act-failed" : ""}${lifts ? " lifts" : ""}`}>{actions(false)}</div>
             </div>
-            <NewsFeed news={feed.news} onOpen={feed.open} onRetry={feed.retry} retrying={feed.retrying} failedAt={feed.failedAt} />
+            {alphaOffered ? (
+              // #328: news first, then the active league, in either Play mode; the column scrolls when short.
+              <div className="side">
+                <NewsFeed news={feed.news} onOpen={feed.open} onRetry={feed.retry} retrying={feed.retrying} failedAt={feed.failedAt} />
+                <LeaguePanel league={league} />
+              </div>
+            ) : (
+              <NewsFeed news={feed.news} onOpen={feed.open} onRetry={feed.retry} retrying={feed.retrying} failedAt={feed.failedAt} />
+            )}
           </div>
         </Ghosted>
       )}
@@ -959,23 +1231,6 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
           onClose={(chosen) => {
             closeDialog();
             if (chosen) void refresh();
-          }}
-        />
-      )}
-      {dialog?.kind === "save-breaking" && (
-        <SaveBreakingDialog
-          product={product}
-          inspection={dialog.inspection}
-          op={dialog.op}
-          installedVersion={installed?.display_version ?? null}
-          onClose={closeDialog}
-          onConfirm={() => {
-            const { op, inspection } = dialog;
-            closeDialog();
-            rememberSaveBreakingAck(product.id, installedId, inspection.release.release_id);
-            // A clean install was already consented to in its own dialog, which led here.
-            const consent = op === "clean_install" ? { consent_clean_install: true } : {};
-            void pending.run(op, () => start(op, inspection, { acknowledge_save_breaking: true, ...consent }));
           }}
         />
       )}
@@ -1011,17 +1266,6 @@ function Loaded({ product, data, refresh, open, tab: forcedTab, trayFocus, onOpe
           onClose={closeDialog}
           onConfirm={(inspection) => {
             closeDialog();
-            if (inspection.breaks_saves) {
-              // Across a save-format change the same acknowledgement as Update comes next (issue 215).
-              if (!saveBreakingAcked(product.id, installedId, inspection.release.release_id)) {
-                setDialog({ kind: "save-breaking", op: "clean_install", inspection });
-                return;
-              }
-              void pending.run("clean_install", () =>
-                start("clean_install", inspection, { consent_clean_install: true, acknowledge_save_breaking: true }),
-              );
-              return;
-            }
             void pending.run("clean_install", () => start("clean_install", inspection, { consent_clean_install: true }));
           }}
         />

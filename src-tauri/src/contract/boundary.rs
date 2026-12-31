@@ -120,7 +120,7 @@ pub enum OperationKind {
 pub enum Boundary {
     // ---- forward ----
     /// Inspect/plan and preflight (space, permissions, running processes, lock,
-    /// compatibility, save-breaking acknowledgement, mandatory-setting conflicts)
+    /// compatibility, mandatory-setting conflicts)
     /// passed, a [`super::WriteGuard`] was issued, and the journal now exists on disk
     /// with the plan, the guarded root and the sibling paths. Nothing outside the
     /// journal has been written.

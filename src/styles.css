@@ -2,7 +2,15 @@
 @import "./shell/shell.css";
 @import "./product/product.css";
 
-/* Base. Square corners and no shadows inside the window (spec: Tokens). */
+/* Inter (OFL, src/ui/fonts/OFL-Inter.txt), the website's one family and the same file. */
+@font-face {
+  font-family: Inter;
+  font-weight: 400 900;
+  font-display: block;
+  src: url("./ui/fonts/inter-latin-variable.woff2?no-inline") format("woff2");
+}
+
+/* Base. */
 * {
   box-sizing: border-box;
   margin: 0;
@@ -29,7 +37,7 @@ textarea,
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: Inter, system-ui, "Segoe UI", sans-serif;
   overflow: hidden;
 }
 
@@ -47,6 +55,7 @@ h3,
 h4,
 h5,
 h6 {
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
@@ -69,10 +78,10 @@ code,
   font-family: Consolas, monospace;
 }
 
-/* Every focusable element shows the 3px --focus ring at a 2px offset. */
+/* Every focusable element shows the 2px --focus ring at a 3px offset, at once: it never animates. */
 :focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 
 .sr-only {
@@ -85,9 +94,9 @@ code,
 }
 
 .label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 1.5px;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -95,7 +104,7 @@ code,
 /* Motion (spec: Motion; issue 204). Durations and easings are the --dur-* and --ease-* tokens.
    Scrolling is instant, except a table-of-contents jump, which eases over --dur-slow
    (PatchNotes.tsx). Only transform and opacity animate (the table of contents also eases its
-   height, once, on a short list). No animation delays an action: exits are inert copies. */
+   height, once, on a short list; the Settings dialog unfolds with a clip). No animation delays an action: exits are inert copies. */
 html {
   scroll-behavior: auto;
 }
@@ -109,13 +118,13 @@ html {
 /* lift and drop are transform only: the action area is never see-through (issue 233). */
 @keyframes lift {
   from {
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
 }
 
 @keyframes drop {
   from {
-    transform: translateY(-12px);
+    transform: translateY(-6px);
   }
 }
 
@@ -125,18 +134,18 @@ html {
   }
 }
 
-/* Dialogs and menus: fade and scale. */
+/* Dialogs and menus: a short fade and slight scale. A menu also moves --pop away from its button. */
 @keyframes pop {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(8px);
+    transform: scale(0.98) translateY(var(--pop, 0));
   }
 }
 
 @keyframes pop-out {
   to {
     opacity: 0;
-    transform: scale(0.96) translateY(8px);
+    transform: scale(0.98) translateY(var(--pop, 0));
   }
 }
 
@@ -149,13 +158,13 @@ html {
 /* Tabs: the panel that opens slides in from its side. Transform only: the panels are opaque. */
 @keyframes slide-from-right {
   from {
-    transform: translateX(24px);
+    transform: translateX(8px);
   }
 }
 
 @keyframes slide-from-left {
   from {
-    transform: translateX(-24px);
+    transform: translateX(-8px);
   }
 }
 
@@ -213,8 +222,8 @@ html {
     transition: none !important;
   }
 
-  .btn.primary:hover {
-    transform: none;
+  .btn:active {
+    transform: none !important;
   }
 }
 
@@ -228,7 +237,7 @@ html {
   padding: 3px 10px;
   font-size: 10px;
   color: var(--muted);
-  background: var(--rail);
+  background: var(--bg);
   border: 1px solid var(--line);
   pointer-events: none;
 }

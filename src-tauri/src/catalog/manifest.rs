@@ -178,24 +178,20 @@ impl Compatibility {
     }
 }
 
-/// Saves are never part of the payload; this only says where they are and whether
-/// the release breaks them (ADR 0001).
+/// Saves are never part of the payload; this only says where they are. The save
+/// compatibility fields are still parsed from published manifests but no longer gate
+/// or warn on any operation (#350, ADR 0001).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Saves {
     /// One folder name under D2R's per-user mod save directory.
     pub folder: RelativePath,
-    /// Present exactly when the release is save-breaking; shown before updating.
+    /// Present exactly when the release declares `save_breaking`; informational only.
     pub incompatibility_notice: Option<String>,
-    /// The release's character-save format, a number that only ever rises. Absent
-    /// (older manifests) means unknown, which counts as compatible. Comparing the
-    /// installed and target values catches a save-breaking release that an update
-    /// skips over (#213).
+    /// The release's character-save format, a number that only ever rises.
+    /// Informational since #350.
     pub save_format_version: Option<u32>,
     /// Earlier releases of this product that declare no `save_format_version` but
-    /// write the saves this release reads. When present, an installed release with no
-    /// format version that is not listed counts as save-breaking, so the first
-    /// releases to declare a format still catch a break that came before them.
-    /// Absent: such an installed release counts as compatible.
+    /// write the saves this release reads. Informational since #350.
     pub unnumbered_compatible_releases: Option<Vec<String>>,
     pub loader_save_format: Option<Setting>,
 }
@@ -254,70 +250,6 @@ impl ReleaseManifest {
             .split('/')
             .nth(1)
             .unwrap_or_default()
-    }
-
-    pub fn is_save_breaking(&self) -> bool {
-        self.saves.incompatibility_notice.is_some()
-    }
-
-    /// Whether moving from `installed` to this release may leave character saves
-    /// unusable (#213). True when this release is itself save-breaking, or when the
-    /// installed release declares a save format and this release declares a
-    /// different one (higher: a breaking release may have been skipped; lower: a
-    /// downgrade), or when any release in `history` between the installed one
-    /// (exclusive) and this one (inclusive of its date) is save-breaking or declares
-    /// a format other than the installed one's, or when the installed release declares
-    /// no format and this release lists the unnumbered releases it reads and the
-    /// installed one is not among them. When it is among them, cached releases this
-    /// release also lists are not counted. Other missing data counts as compatible.
-    pub fn breaks_saves_from(
-        &self,
-        installed: Option<&ReleaseManifest>,
-        history: &[ReleaseManifest],
-    ) -> bool {
-        if self.is_save_breaking() {
-            return true;
-        }
-        let Some(installed) = installed else {
-            return false;
-        };
-        let differs = |m: &ReleaseManifest| {
-            matches!(
-                (installed.saves.save_format_version, m.saves.save_format_version),
-                (Some(from), Some(to)) if from != to
-            )
-        };
-        if differs(self) {
-            return true;
-        }
-        // This release's word on the unnumbered releases whose saves it reads (#290).
-        let listed = |m: &ReleaseManifest| {
-            m.saves.save_format_version.is_none()
-                && m.product_id == self.product_id
-                && self
-                    .saves
-                    .unnumbered_compatible_releases
-                    .as_ref()
-                    .is_some_and(|same| same.contains(&m.release_id))
-        };
-        let vouched = listed(installed);
-        if installed.saves.save_format_version.is_none()
-            && self.saves.unnumbered_compatible_releases.is_some()
-            && installed.product_id == self.product_id
-            && !vouched
-        {
-            return true;
-        }
-        history.iter().any(|m| {
-            m.product_id == self.product_id
-                && m.release_id != self.release_id
-                && m.release_id != installed.release_id
-                && m.release_date >= installed.release_date
-                && m.release_date <= self.release_date
-                // a listed install writes the format of every listed release, flagged or not
-                && !(vouched && listed(m))
-                && (m.is_save_breaking() || differs(m))
-        })
     }
 
     /// Ownership of a path relative to `install_root`, compared as Windows does.

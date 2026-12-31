@@ -8,10 +8,52 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::process::running_under;
 use super::GameHost;
+use crate::account::companion::Companion;
+use crate::account::grant::NONE;
 use crate::catalog::ReleaseManifest;
 use crate::contract::{ErrorCode, GameLocation, LauncherError, Readiness, RunningGame};
 use crate::install::journal::refuse_pending_journal;
 use crate::install::plan::product_root;
+
+/// The signed account grant (#432).
+const GRANT: &str = "RESURRECTED_ACCOUNT_GRANT";
+/// What older games read instead; never set any more, still stripped.
+const RETIRED: [&str; 2] = ["PD2R_ACCOUNT_APPEARANCE", "PD2R_GENESIS_FOOTSTEPS"];
+/// The per-launch account companion's pipe (#400).
+const PRESENTATION_PIPE: &str = "PD2R_PRESENTATION_PIPE";
+/// The whisper pipe of one League game (#405).
+pub(crate) const CHAT_PIPE: &str = "PD2R_CHAT_PIPE";
+
+/// One PD2R game's account variables: its signed grant, or [`NONE`], as
+/// `RESURRECTED_ACCOUNT_GRANT` (#432) and, when `companion` runs, its pipe name: the game
+/// asks it for later grants and for presentations (#400).
+pub(crate) fn grant_env(grant: String, companion: Option<&Companion>) -> Vec<(String, String)> {
+    let mut env = vec![(GRANT.to_owned(), grant)];
+    if let Some(c) = companion {
+        env.push((PRESENTATION_PIPE.to_owned(), c.name().to_owned()));
+    }
+    env
+}
+
+/// What a signed-out PD2R game gets: owns nothing.
+pub(crate) fn no_grant_env() -> Vec<(String, String)> {
+    grant_env(NONE.into(), None)
+}
+
+#[test]
+fn inherited_account_values_never_reach_a_game() {
+    for name in [
+        "resurrected_account_grant",
+        "RESURRECTED_ACCOUNT_GRANT",
+        "PD2R_ACCOUNT_APPEARANCE",
+        "pd2r_genesis_footsteps",
+        "pd2r_presentation_pipe",
+        "PD2R_CHAT_PIPE",
+    ] {
+        assert!(not_inherited(name), "{name}");
+    }
+    assert_eq!(no_grant_env(), [(GRANT.to_owned(), "null".to_owned())]);
+}
 
 /// Starts the installed release of `manifest`'s product at `location` through
 /// [`GameHost::spawn`]: exe `<root>\D2RLoader.exe`, args exactly
@@ -32,6 +74,18 @@ pub fn play(
     readiness: &Readiness,
     host: &dyn GameHost,
 ) -> Result<RunningGame, LauncherError> {
+    play_env(location, manifest, readiness, host, &[])
+}
+
+/// [`play`] with `env` added to the game's environment ([`GameHost::spawn_env`]);
+/// empty `env` is exactly [`play`].
+pub fn play_env(
+    location: &GameLocation,
+    manifest: &ReleaseManifest,
+    readiness: &Readiness,
+    host: &dyn GameHost,
+    env: &[(String, String)],
+) -> Result<RunningGame, LauncherError> {
     if let Some(code) = readiness.play_refusal() {
         return Err(LauncherError::new(
             code,
@@ -48,7 +102,12 @@ pub fn play(
     }
     let exe = root.join("D2RLoader.exe");
     let args = ["-mod".to_owned(), manifest.mod_folder().to_owned()];
-    let pid = host.spawn(&exe, &args, root).map_err(|e| {
+    let spawned = if env.is_empty() {
+        host.spawn(&exe, &args, root)
+    } else {
+        host.spawn_env(&exe, &args, root, env)
+    };
+    let pid = spawned.map_err(|e| {
         LauncherError::new(
             ErrorCode::LaunchFailed,
             format!("starting {}: {e}", exe.display()),
@@ -78,11 +137,17 @@ pub fn play(
 /// No `DETACHED_PROCESS` or `CREATE_NEW_PROCESS_GROUP`: D2RLoader.exe is a GUI
 /// program (PE subsystem 2, checked on the owner's copy), so it never attaches to
 /// the launcher's console or receives its Ctrl+C.
-pub(super) fn system_spawn(exe: &Path, args: &[String], cwd: &Path) -> io::Result<u32> {
+pub(super) fn system_spawn(
+    exe: &Path,
+    args: &[String],
+    cwd: &Path,
+    env: &[(String, String)],
+) -> io::Result<u32> {
     #[cfg(windows)]
     stop_inheriting_std_handles();
     let spawn = |flags: u32| {
         let mut cmd = game_command(exe, args, cwd);
+        cmd.envs(env.iter().map(|(k, v)| (k, v)));
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, flags);
         #[cfg(not(windows))]
@@ -103,9 +168,16 @@ const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 /// `__COMPAT_LAYER` (e.g. `DetectorsAppHealth`) applies Windows compatibility
 /// shims to every descendant, and under it D2R fails its offline licence check
 /// ("not been online in the last 30 days"); `MOZ_*` is Firefox's own state.
+/// The account grant and the pipes come only from this launch's account (#432,
+/// #400, #405), never an inherited value.
 fn not_inherited(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
-    name == "__COMPAT_LAYER" || name.starts_with("MOZ_")
+    name == GRANT
+        || RETIRED.contains(&name.as_str())
+        || name == PRESENTATION_PIPE
+        || name == CHAT_PIPE
+        || name == "__COMPAT_LAYER"
+        || name.starts_with("MOZ_")
 }
 
 /// The game's command: exe, args, working directory, null stdio, and the

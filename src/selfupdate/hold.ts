@@ -20,7 +20,7 @@ export type RestartHold =
 export function restartHold(products: ProductMap): RestartHold | null {
   const states = PRODUCTS.map((p) => products[p.id]?.state).filter((s) => s != null);
   const playing = states.find((s) => s.readiness.status === "running");
-  if (playing) return { reason: "product_running", product_id: playing.product_id };
+  if (playing) return { reason: "product_running", product_id: playing.running_product ?? playing.product_id };
   const busy = states.find((s) => s.running);
   if (busy?.running) return { reason: "product_busy", product_id: busy.product_id, operation: busy.running };
   return null;

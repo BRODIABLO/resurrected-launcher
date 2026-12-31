@@ -76,8 +76,9 @@ fn fixture_releases_carry_shipped_defaults_updates_and_a_save_breaking_release()
     assert!(!r2
         .payload
         .contains_key("PD2R.mpq/data/global/excel/retired.txt"));
-    assert!(!r1.manifest.is_save_breaking() && !r2.manifest.is_save_breaking());
-    assert!(r3.manifest.is_save_breaking());
+    let flagged = |r: &FixtureRelease| r.manifest.saves.incompatibility_notice.is_some();
+    assert!(!flagged(&r1) && !flagged(&r2));
+    assert!(flagged(&r3));
     assert_eq!(r1.manifest.inventory.empty_dirs().len(), 1);
     assert_eq!(release(FOREVER_1).manifest.mod_folder(), "Forever");
 }

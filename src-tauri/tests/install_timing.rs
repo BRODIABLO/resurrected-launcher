@@ -115,8 +115,6 @@ fn time_a_real_release() {
             release_sha256: support::sha256(&bytes),
             installed,
             earlier: &[],
-            history: &[],
-            acknowledge_save_breaking: false,
             consent_clean_install: false,
         };
         let at = Instant::now();

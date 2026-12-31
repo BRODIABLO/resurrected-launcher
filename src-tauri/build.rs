@@ -1,4 +1,9 @@
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_PACKED_MPQ").is_some()
+        && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+    {
+        build_stormlib();
+    }
     // Embed the manifest ourselves for every linked target (tauri-build only covers the
     // bin), so test binaries get Common Controls v6 and asInvoker too.
     let windows = tauri_build::WindowsAttributes::new_without_app_manifest();
@@ -42,6 +47,15 @@ fn main() {
         "open_product_page",
         "open_community_page",
         "open_social_link",
+        "get_account_status",
+        "sign_in",
+        "cancel_sign_in",
+        "sign_out",
+        "get_alpha_access",
+        "get_alpha_challenges",
+        "get_alpha_league_status",
+        "play_alpha",
+        "update_alpha",
     ]);
     let attributes = tauri_build::Attributes::new()
         .windows_attributes(windows)
@@ -55,4 +69,43 @@ fn main() {
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
         println!("cargo:rustc-link-arg=/WX");
     }
+}
+
+fn build_stormlib() {
+    use std::{env, path::PathBuf, process::Command};
+    let source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("native");
+    let build = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("stormlib");
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("x86_64") => "x64",
+        Ok("aarch64") => "ARM64",
+        _ => panic!("packed-mpq requires a 64-bit Windows target"),
+    };
+    let run = |command: &mut Command| {
+        assert!(
+            command.status().expect("cannot run CMake").success(),
+            "{command:?} failed"
+        );
+    };
+    run(Command::new("cmake")
+        .arg("-S")
+        .arg(&source)
+        .arg("-B")
+        .arg(&build)
+        .args(["-A", arch]));
+    run(Command::new("cmake").arg("--build").arg(&build).args([
+        "--target",
+        "storm",
+        "--config",
+        "Release",
+        "--parallel",
+        "4",
+    ]));
+    println!("cargo:rerun-if-changed=native/CMakeLists.txt");
+    println!("cargo:rerun-if-changed=native/copy_member.cpp");
+    println!(
+        "cargo:rustc-link-search=native={}/_deps/stormlib-build/Release",
+        build.display()
+    );
+    println!("cargo:rustc-link-lib=static=StormLib");
+    println!("cargo:rustc-link-lib=wininet");
 }

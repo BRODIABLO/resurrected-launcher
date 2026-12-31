@@ -20,8 +20,7 @@ fn update_replaces_untouched_shipped_defaults_with_the_new_release_defaults() {
     assert_eq!(tree(&root), want);
 
     // 2 -> 3: the untouched config.ini default changes.
-    let mut to_3 = Op::new(&rig, Update, PD2R_3, Some(to_2.manifest.clone()));
-    to_3.acknowledge_save_breaking = true;
+    let to_3 = Op::new(&rig, Update, PD2R_3, Some(to_2.manifest.clone()));
     to_3.run(&rig, &NoFaults).unwrap();
     let want = with_file(release_tree(&to_3.release), UNKNOWN_PLUGIN, &plugin);
     assert_eq!(tree(&root), want);
@@ -95,8 +94,7 @@ fn clean_install_backup_is_retained_through_later_operations_and_recovery() {
     kept("repair", &repair.run(rig, &NoFaults).unwrap());
 
     // An update crashes mid-activation and is rolled back by restart recovery.
-    let mut to_3 = Op::new(rig, Update, PD2R_3, Some(m2.clone()));
-    to_3.acknowledge_save_breaking = true;
+    let to_3 = Op::new(rig, Update, PD2R_3, Some(m2.clone()));
     let crash = FailAt {
         boundary: Boundary::StagedMovedToLive,
         point: FaultPoint::AfterEntry(0),

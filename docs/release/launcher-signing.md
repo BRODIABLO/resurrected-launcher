@@ -2,7 +2,7 @@
 
 Status: the workflow exists and skips its build until the owner adds the secrets (#86). The updater is wired (#88; install on Quit #113). The #89 gate passed, so every signed build sets `VITE_SELF_UPDATE=1` and has Check for updates (#157). Nothing here has been run with a real key.
 
-Policy comes from the [#8 resolution](https://github.com/synpoox/resurrected-launcher/issues/8) (slice 5, launcher self-updates) and [ADR 0003](../adr/0003-tauri-with-signed-launcher-updates.md). Launcher updates use Tauri's key-based updater signatures. These signatures are not Authenticode, so the launcher must not claim a verified Windows publisher. Product releases stay unsigned (HTTPS and hashes, `docs/specs/release-manifest.md`), and their feed never supplies a launcher key.
+Policy comes from the [#8 resolution](https://github.com/Project-Resurrected/resurrected-launcher/issues/8) (slice 5, launcher self-updates) and [ADR 0003](../adr/0003-tauri-with-signed-launcher-updates.md). Launcher updates use Tauri's key-based updater signatures. These signatures are not Authenticode, so the launcher must not claim a verified Windows publisher. Product releases stay unsigned (HTTPS and hashes, `docs/specs/release-manifest.md`), and their feed never supplies a launcher key.
 
 ## What the workflow does
 
@@ -17,7 +17,7 @@ Policy comes from the [#8 resolution](https://github.com/synpoox/resurrected-lau
 
 The workflow creates a draft release (#238) but never publishes one, never marks one latest, and never writes a tag. The owner's one remaining step: open the draft under Releases, check the title, notes and assets, then click **Publish**. Publishing is what makes it the latest release, which the updater endpoint below follows. Promotion and the public test channel belong to slice 6.
 
-`latest.json` points at `https://github.com/<repo>/releases/download/launcher-v<version>/<installer>`. That URL only works once the draft is published. The updater endpoint the app trusts is `plugins.updater.endpoints` in `tauri.conf.json` (`https://github.com/synpoox/resurrected-launcher/releases/latest/download/latest.json`, decided on #86, set by #88), so it only answers once the owner publishes the draft.
+`latest.json` points at `https://github.com/<repo>/releases/download/launcher-v<version>/<installer>`. That URL only works once the draft is published. The updater endpoint the app trusts is `plugins.updater.endpoints` in `tauri.conf.json` (`https://github.com/Project-Resurrected/resurrected-launcher/releases/latest/download/latest.json`, decided on #86, set by #88), so it only answers once the owner publishes the draft.
 
 The bundle is named after `productName` (`Project Resurrected`, #151), so Tauri writes `Project Resurrected_<version>_x64-setup.exe`. The workflow renames it and its `.sig` to `Project-Resurrected_<version>_x64-setup.exe` before writing `latest.json` (the release and gate URLs both use the renamed file), because GitHub would otherwise rename a spaced asset on upload and the URL would break. The draft uses the renamed files as they are.
 
@@ -40,6 +40,39 @@ Both secrets live in the GitHub **environment** `launcher-release`, not in repos
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The key's password. The workflow requires one: an empty password counts as missing. |
 
 No other secret is needed. `GITHUB_TOKEN` is read-only everywhere except `draft-release`, which gets `contents: write` and nothing else. The **public** key is not a secret: it is committed in `tauri.conf.json` as `plugins.updater.pubkey` (#88), and a test pins it to the key posted on #86.
+
+## Account and Alpha League variables (#354, #437)
+
+The signed build validates these public Actions variables before packaging. Use repository or `launcher-release` environment variables. There are three builds:
+
+| Build | `PROJECT_REQUIRE_ACCOUNT` | `PROJECT_REQUIRE_ALPHA` | Compiled in |
+| --- | --- | --- | --- |
+| Standard only (default) | unset or `false` | unset or `false` | nothing: no sign-in, League or account-service traffic |
+| Standard with account sign-in | `true` | unset or `false` | the service address, never a season: no League anywhere |
+| Standard with sign-in and League | `true` or unset | `true` | the service address and the season |
+
+`PROJECT_REQUIRE_ALPHA=true` with `PROJECT_REQUIRE_ACCOUNT=false` is refused: League needs the account. Never put a private or staging endpoint here.
+
+| Variable | Value |
+| --- | --- |
+| `PROJECT_ACCOUNT_URL` | Exactly `https://api.projectd2r.com`, the permanent service address (#407). It is compiled in, so an installed launcher can never be moved to another host. The check refuses anything else. |
+| `PROJECT_ALPHA_SEASON` | Only read for a League build. Exact season ID, matching `[a-z0-9][a-z0-9-]{0,39}` as required by PD2R's `ValidSeason` in `plugin/core-rules/alpha/challenge_facts.h`. |
+| `PROJECT_REQUIRE_ACCOUNT` | The account switch. `true` builds sign-in and fails unless `PROJECT_ACCOUNT_URL` is valid. A season that is still set is left out. |
+| `PROJECT_REQUIRE_ALPHA` | The League switch. `true` builds sign-in and League and fails unless the address and the season are valid. |
+
+A League build provisions Alpha from the verified Standard install it finds on the player's machine (see `docs/specs/alpha-sync-release-builds.md`). `PROJECT_ALPHA_MANIFEST_SHA256` is for local staging builds only; never set it in this workflow.
+
+### Account build checklist
+
+1. In a clean shell, set `PROJECT_REQUIRE_ACCOUNT=true` and `PROJECT_ACCOUNT_URL`, then run `python -B scripts/check_alpha_release.py`. Expect `Release inputs validated for Standard + account sign-in (no season, Alpha disabled)`.
+2. Check the build log for the same line before signing off on the unpublished installer. In it, sign in and out, and confirm that PD2R shows no League and that Standard starts signed in, signed out and offline.
+
+### Alpha readiness checklist
+
+1. In a clean shell with the intended public variables exported, run `python -B scripts/check_alpha_release.py --require-alpha`. Expect `Release inputs validated for Standard + Alpha`. Run `python -B scripts/test_alpha_release.py` for offline fixture coverage. These checks validate configuration only. They cannot verify DNS, service availability or a compiled artifact.
+2. Check the build log for the same result before signing off on the unpublished installer. Confirm Standard still plays independently and Alpha derives its isolated profile from the same verified Standard release.
+3. On a disposable authenticated rehearsal profile, match the access season and build to the intended season and derived `pd2r-alpha-<version>`. Verify a pending save survives update and is acknowledged before replacing its profile.
+4. For a tracked season, compare the approved catalog digest against the confirmed track and installed catalog. Verify the game receives the open track for this account and accepted progress survives Save and Exit and a fresh pull. Hold publication on any mismatch or missing evidence.
 
 Environment settings:
 - Required reviewer: the owner.

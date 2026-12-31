@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/synpoox/resurrected-launcher/blob/main/news/news.schema.json",
+  "$id": "https://github.com/Project-Resurrected/resurrected-launcher/blob/main/news/news.schema.json",
   "title": "Launcher news, schema_version 1",
   "description": "Mirrors src-tauri/src/catalog/news.rs and is never looser than it: every file this accepts, News::parse accepts. news/fixtures keeps the two in sync (news_fixtures in news.rs, scripts/check-news.py here). The whole file must be at most 64 KB.",
   "type": "object",

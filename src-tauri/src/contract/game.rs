@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::ErrorCode;
+use super::{ErrorCode, ProductId};
 
 /// Where a D2R installation was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,12 +134,25 @@ pub struct LoaderGuidance {
     /// The loader versions the release allows: each series as `1.4.x`,
     /// else the exact `compatibility.loader_versions`.
     pub allowed: Vec<String>,
-    /// Always [`LOADER_DOWNLOAD_PAGE`].
+    /// Resolved natively from the release's loader pin
+    /// (`game::loader_setup::download_page`); never supplied by the frontend.
     pub download_page: String,
+    /// Other installed products that use this D2R folder and allow the loader found:
+    /// replacing it would stop them, so the player gives this product its own folder.
+    pub needed_by: Vec<ProductId>,
 }
 
-/// The official D2RLoader download page, the only place guidance points to.
-pub const LOADER_DOWNLOAD_PAGE: &str = "https://d2rloader.net/download.html";
+/// D2RLoader's Nexus Mods files, with earlier versions under "Old files": for pins older than its
+/// GitHub releases (before 1.4). D2RLoader's own website downloads only the latest version.
+pub const LOADER_DOWNLOAD_PAGE: &str =
+    "https://www.nexusmods.com/diablo2resurrected/mods/1119?tab=files";
+
+/// The D2RLoader 1.3.1-beta file there, which Era of Destruction and Resurrected Classic pin.
+pub const LOADER_1_3_1_PAGE: &str =
+    "https://www.nexusmods.com/diablo2resurrected/mods/1119?tab=files&file_id=6442";
+
+/// D2RLoader's GitHub releases: one `tag/v<version>` page per release from 1.4.0-beta.
+pub const LOADER_RELEASES_PAGE: &str = "https://github.com/D2RLoader/D2RLoader/releases";
 
 /// One process whose image is under the selected D2R root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,13 +300,15 @@ mod tests {
             found: None,
             allowed: vec!["1.3.1-beta".into()],
             download_page: LOADER_DOWNLOAD_PAGE.into(),
+            needed_by: vec![ProductId("pd2r".into())],
         };
         round_trip(
             &guidance,
             json!({
                 "found": null,
                 "allowed": ["1.3.1-beta"],
-                "download_page": "https://d2rloader.net/download.html"
+                "download_page": "https://www.nexusmods.com/diablo2resurrected/mods/1119?tab=files",
+                "needed_by": ["pd2r"]
             }),
         );
         let game = RunningGame {

@@ -69,6 +69,10 @@ pub trait FaultInjector: Send + Sync {
 
     /// Files the running step has verified or moved so far, of `total`.
     fn files(&self, _done: u64, _total: u64) {}
+    fn packing(&self, _done: u64, _total: u64, _verifying: bool) {}
+
+    /// The running step is checking or reusing files from a verified seed install (#365).
+    fn reusing(&self) {}
 }
 
 /// Production injector: never fails.
